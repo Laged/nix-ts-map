@@ -273,9 +273,12 @@ async function verifyListingInDb(client: ClickHouseClient, listingId: string): P
   return rows.length > 0;
 }
 
+// Cities to scrape
+const CITIES = ['helsinki', 'espoo', 'vantaa'];
+
 async function main() {
-  console.log('🏠 Helsinki Apartment Scraper - Test Run');
-  console.log('=========================================\n');
+  console.log('🏠 Capital Region Apartment Scraper');
+  console.log('====================================\n');
 
   const client = createClickHouseClient();
   let browser: Browser | null = null;
@@ -318,30 +321,42 @@ async function main() {
 
     const page = await context.newPage();
 
-    // Go to Helsinki listings sorted by newest
-    const baseUrl = 'https://asunnot.oikotie.fi/myytavat-asunnot/helsinki?sortBy=published_sort_desc';
-    await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    // Accept cookies on first page
+    let cookiesAccepted = false;
 
-    // Accept cookies
-    try {
-      const consentFrame = page.frameLocator('iframe[title="SP Consent Message"]');
-      const acceptButton = consentFrame.getByRole('button', { name: 'Hyväksy kaikki' });
-      await acceptButton.waitFor({ timeout: 5000 });
-      await acceptButton.click();
-      await page.waitForTimeout(1000);
-      console.log('✓ Cookie consent accepted\n');
-    } catch {
-      console.log('ℹ No cookie dialog\n');
-    }
+    const maxPagesPerCity = parseInt(process.argv[2] || '100'); // Default to 100 pages per city
+    console.log(`Scraping up to ${maxPagesPerCity} pages per city...\n`);
 
-    await page.waitForTimeout(3000);
+    for (const city of CITIES) {
+      console.log(`\n${'='.repeat(60)}`);
+      console.log(`🏙️  CITY: ${city.toUpperCase()}`);
+      console.log(`${'='.repeat(60)}\n`);
 
-    const maxPages = parseInt(process.argv[2] || '3');
-    console.log(`Scraping ${maxPages} pages...\n`);
+      const cityBaseUrl = `https://asunnot.oikotie.fi/myytavat-asunnot/${city}?sortBy=published_sort_desc`;
+      await page.goto(cityBaseUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
 
-    for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
-      console.log(`\n📄 PAGE ${pageNum}/${maxPages}`);
-      console.log('─'.repeat(50));
+      // Accept cookies on first city
+      if (!cookiesAccepted) {
+        try {
+          const consentFrame = page.frameLocator('iframe[title="SP Consent Message"]');
+          const acceptButton = consentFrame.getByRole('button', { name: 'Hyväksy kaikki' });
+          await acceptButton.waitFor({ timeout: 5000 });
+          await acceptButton.click();
+          await page.waitForTimeout(1000);
+          console.log('✓ Cookie consent accepted\n');
+          cookiesAccepted = true;
+        } catch {
+          console.log('ℹ No cookie dialog\n');
+        }
+      }
+
+      await page.waitForTimeout(3000);
+
+      let cityPagesScraped = 0;
+
+      for (let pageNum = 1; pageNum <= maxPagesPerCity; pageNum++) {
+        console.log(`\n📄 ${city.toUpperCase()} - PAGE ${pageNum}/${maxPagesPerCity}`);
+        console.log('─'.repeat(50));
 
       // Extract listings from search page
       const searchListings = await extractListingsFromSearchPage(page);
@@ -393,7 +408,7 @@ async function main() {
           listing_url: fullUrl,
           address: detailData.address,
           district: detailData.district,
-          city: 'Helsinki',
+          city: city.charAt(0).toUpperCase() + city.slice(1), // Capitalize city name
           price: priceNum,
           size_m2: sizeNum,
           price_per_m2: detailData.pricePerM2 || (priceNum / sizeNum),
@@ -433,7 +448,7 @@ async function main() {
         }
 
         // Go back to search page
-        await page.goto(baseUrl + `&pagination=${pageNum}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+        await page.goto(cityBaseUrl + `&pagination=${pageNum}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
         await page.waitForTimeout(500);
       }
 
@@ -449,22 +464,26 @@ async function main() {
 
       stats.pagesScraped++;
 
-      // Go to next page
-      if (pageNum < maxPages) {
-        try {
-          const nextButton = page.getByRole('button', { name: 'Seuraava' });
-          if (await nextButton.isDisabled()) {
-            console.log('\nReached last page');
+        // Go to next page
+        if (pageNum < maxPagesPerCity) {
+          try {
+            const nextButton = page.getByRole('button', { name: 'Seuraava' });
+            if (await nextButton.isDisabled()) {
+              console.log(`\n  Reached last page for ${city}`);
+              break;
+            }
+            await nextButton.click();
+            await page.waitForTimeout(2000);
+            cityPagesScraped++;
+          } catch {
+            console.log(`\n  No more pages for ${city}`);
             break;
           }
-          await nextButton.click();
-          await page.waitForTimeout(2000);
-        } catch {
-          console.log('\nNo more pages');
-          break;
         }
-      }
-    }
+      } // End page loop
+
+      console.log(`\n✓ Completed ${city.toUpperCase()}: ${cityPagesScraped} pages scraped`);
+    } // End city loop
 
     console.log('\n\n=========================================');
     console.log('📊 FINAL STATS');
@@ -479,7 +498,7 @@ async function main() {
     // Show sample of what's in DB
     console.log('\n\n📋 SAMPLE FROM DB:');
     const sample = await client.query({
-      query: `SELECT listing_id, address, district, price, size_m2, rooms, floor, year_built,
+      query: `SELECT listing_id, city, address, price, size_m2, rooms, floor, year_built,
               round(latitude, 4) as lat, round(longitude, 4) as lon, h3_res6
               FROM apartment_listings
               ORDER BY listing_id DESC
