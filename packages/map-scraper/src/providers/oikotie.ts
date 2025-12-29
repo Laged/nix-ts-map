@@ -55,6 +55,37 @@ export interface ApartmentListing {
 
   /** Data source */
   source: ApartmentDataSource;
+
+  // Phase 2 fields - extracted from detail pages
+  /** Building type (e.g., "kerrostalo", "rivitalo") */
+  buildingType: string | null;
+
+  /** Construction year */
+  yearBuilt: number | null;
+
+  /** Condition (e.g., "hyvä", "tyydyttävä") */
+  condition: string | null;
+
+  /** Ownership type (e.g., "omistus", "asumisoikeus") */
+  ownershipType: string | null;
+
+  /** Plot ownership (e.g., "oma", "vuokra") */
+  plotOwnership: string | null;
+
+  /** Heating type (e.g., "kaukolämpö", "sähkö") */
+  heatingType: string | null;
+
+  /** Energy class (e.g., "A", "B", "C", "F2013") */
+  energyClass: string | null;
+
+  /** Whether this is new construction */
+  isNewConstruction: boolean | null;
+
+  /** Has elevator */
+  hasElevator: boolean | null;
+
+  /** Has sauna in apartment */
+  hasSauna: boolean | null;
 }
 
 /**
@@ -539,7 +570,7 @@ interface RawListingData {
 }
 
 /**
- * Interface for detailed listing data extracted from detail page JSON-LD
+ * Interface for detailed listing data extracted from detail page JSON-LD and HTML
  */
 interface DetailedListingData {
   latitude: number | null;
@@ -547,10 +578,21 @@ interface DetailedListingData {
   address: string;
   district: string;
   postalCode: string;
+  // Phase 2 fields from HTML term/definition pairs
+  buildingType: string | null;
+  yearBuilt: number | null;
+  condition: string | null;
+  ownershipType: string | null;
+  plotOwnership: string | null;
+  heatingType: string | null;
+  energyClass: string | null;
+  isNewConstruction: boolean | null;
+  hasElevator: boolean | null;
+  hasSauna: boolean | null;
 }
 
 /**
- * Extract detailed location data from a listing detail page using JSON-LD
+ * Extract detailed listing data from detail page using JSON-LD and HTML term/definition pairs
  */
 async function extractDetailedListingData(page: Page, url: string): Promise<DetailedListingData | null> {
   try {
@@ -558,21 +600,23 @@ async function extractDetailedListingData(page: Page, url: string): Promise<Deta
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForTimeout(1000);
 
-    // Extract JSON-LD structured data
-    const jsonLdData = await page.evaluate(() => {
+    // Extract JSON-LD structured data and HTML term/definition pairs in one evaluation
+    const pageData = await page.evaluate(() => {
+      // Extract JSON-LD data
+      let jsonLdData: Record<string, unknown> | null = null;
       const scripts = document.querySelectorAll('script[type="application/ld+json"]');
       for (const script of scripts) {
         try {
           const data = JSON.parse(script.textContent || '');
-          // Look for the main property listing data
           if (data['@type'] === 'Product' || data['@type'] === 'RealEstateListing' || data.geo) {
-            return data;
+            jsonLdData = data;
+            break;
           }
-          // Sometimes it's wrapped in @graph
           if (data['@graph']) {
             for (const item of data['@graph']) {
               if (item.geo || item.address) {
-                return item;
+                jsonLdData = item;
+                break;
               }
             }
           }
@@ -580,27 +624,77 @@ async function extractDetailedListingData(page: Page, url: string): Promise<Deta
           // Skip invalid JSON
         }
       }
-      return null;
+
+      // Extract term/definition pairs from HTML
+      // These are structured as <dt> (term) and <dd> (definition) pairs
+      const termDefinitions: Record<string, string> = {};
+      const dtElements = document.querySelectorAll('dt, [role="term"]');
+
+      dtElements.forEach((dt) => {
+        const termText = dt.textContent?.trim() || '';
+        // Get the next sibling which should be the definition (dd)
+        let dd = dt.nextElementSibling;
+        if (!dd) {
+          // Try parent's next sibling (different DOM structure)
+          dd = dt.parentElement?.querySelector('dd, [role="definition"]') || null;
+        }
+        const defText = dd?.textContent?.trim() || '';
+
+        if (termText && defText) {
+          termDefinitions[termText.toLowerCase()] = defText;
+        }
+      });
+
+      return { jsonLdData, termDefinitions };
     });
 
-    if (!jsonLdData) {
+    if (!pageData) {
       return null;
     }
 
-    // Extract coordinates
-    const geo = jsonLdData.geo || {};
-    const latitude = geo.latitude ? parseFloat(geo.latitude) : null;
-    const longitude = geo.longitude ? parseFloat(geo.longitude) : null;
+    const { jsonLdData, termDefinitions } = pageData;
 
-    // Extract address info
-    const addr = jsonLdData.address || {};
-    const streetAddress = addr.streetAddress || '';
-    const postalCode = addr.postalCode || '';
-    const addressLocality = addr.addressLocality || '';
+    // Extract coordinates from JSON-LD
+    const geo = (jsonLdData?.geo as Record<string, unknown>) || {};
+    const latitude = geo.latitude ? parseFloat(String(geo.latitude)) : null;
+    const longitude = geo.longitude ? parseFloat(String(geo.longitude)) : null;
 
-    // Parse district from addressLocality (e.g., "Jätkäsaari, Etelä-Helsinki, Eteläinen")
+    // Extract address info from JSON-LD
+    const addr = (jsonLdData?.address as Record<string, unknown>) || {};
+    const streetAddress = String(addr.streetAddress || '');
+    const postalCode = String(addr.postalCode || '');
+    const addressLocality = String(addr.addressLocality || '');
+
+    // Parse district from addressLocality
     const localityParts = addressLocality.split(',').map((s: string) => s.trim());
     const district = localityParts[0] || '';
+
+    // Extract Phase 2 fields from term/definition pairs
+    // Finnish labels to look for (lowercase)
+    const buildingType = termDefinitions['rakennuksen tyyppi'] || null;
+    const yearBuiltStr = termDefinitions['rakennusvuosi'] || null;
+    const yearBuilt = yearBuiltStr ? parseInt(yearBuiltStr, 10) : null;
+    const condition = termDefinitions['kunto'] || null;
+    const ownershipType = termDefinitions['asumistyyppi'] || null;
+    const plotOwnership = termDefinitions['tontin omistus'] || null;
+    const heatingType = termDefinitions['lämmitys'] || null;
+    const energyClass = termDefinitions['energialuokka'] || null;
+
+    // Boolean fields - parse "Kyllä"/"Ei" to boolean
+    const newConstructionStr = termDefinitions['uudiskohde'];
+    const isNewConstruction = newConstructionStr
+      ? newConstructionStr.toLowerCase() === 'kyllä'
+      : null;
+
+    const elevatorStr = termDefinitions['hissi'];
+    const hasElevator = elevatorStr
+      ? elevatorStr.toLowerCase() === 'kyllä'
+      : null;
+
+    const saunaStr = termDefinitions['asunnossa sauna'];
+    const hasSauna = saunaStr
+      ? saunaStr.toLowerCase() === 'kyllä'
+      : null;
 
     return {
       latitude,
@@ -608,6 +702,16 @@ async function extractDetailedListingData(page: Page, url: string): Promise<Deta
       address: streetAddress,
       district,
       postalCode,
+      buildingType: buildingType?.toLowerCase() || null,
+      yearBuilt: yearBuilt && !isNaN(yearBuilt) ? yearBuilt : null,
+      condition: condition?.toLowerCase() || null,
+      ownershipType: ownershipType?.toLowerCase() || null,
+      plotOwnership: plotOwnership?.toLowerCase() || null,
+      heatingType: heatingType?.toLowerCase() || null,
+      energyClass: energyClass?.toUpperCase() || null,
+      isNewConstruction,
+      hasElevator,
+      hasSauna,
     };
   } catch (error) {
     console.error(`Error extracting details from ${url}:`, error);
@@ -754,6 +858,17 @@ function transformListing(raw: RawListingData, scrapedCity: string): ApartmentLi
     description: raw.type || null,
     url: raw.url.startsWith('http') ? raw.url : `https://asunnot.oikotie.fi${raw.url}`,
     source: 'oikotie',
+    // Phase 2 fields - defaults, will be populated from detail page
+    buildingType: null,
+    yearBuilt: null,
+    condition: null,
+    ownershipType: null,
+    plotOwnership: null,
+    heatingType: null,
+    energyClass: null,
+    isNewConstruction: null,
+    hasElevator: null,
+    hasSauna: null,
     ...h3Indexes,
   };
 }
@@ -921,29 +1036,51 @@ export async function fetchOikotieData(
             // Fetch detail page for exact coordinates
             const detailedData = await extractDetailedListingData(page, fullUrl);
 
-            if (detailedData && detailedData.latitude && detailedData.longitude) {
-              // Use exact coordinates from detail page
-              const h3Indexes = createH3Indexes(detailedData.latitude, detailedData.longitude);
-              listing.latitude = detailedData.latitude;
-              listing.longitude = detailedData.longitude;
-              listing.h3_res0 = h3Indexes.h3_res0;
-              listing.h3_res1 = h3Indexes.h3_res1;
-              listing.h3_res2 = h3Indexes.h3_res2;
-              listing.h3_res3 = h3Indexes.h3_res3;
-              listing.h3_res4 = h3Indexes.h3_res4;
-              listing.h3_res5 = h3Indexes.h3_res5;
-              listing.h3_res6 = h3Indexes.h3_res6;
-              listing.h3_res7 = h3Indexes.h3_res7;
-              listing.h3_res8 = h3Indexes.h3_res8;
-              listing.h3_res9 = h3Indexes.h3_res9;
-              listing.h3_res10 = h3Indexes.h3_res10;
+            if (detailedData) {
+              // Update coordinates if available
+              if (detailedData.latitude && detailedData.longitude) {
+                const h3Indexes = createH3Indexes(detailedData.latitude, detailedData.longitude);
+                listing.latitude = detailedData.latitude;
+                listing.longitude = detailedData.longitude;
+                listing.h3_res0 = h3Indexes.h3_res0;
+                listing.h3_res1 = h3Indexes.h3_res1;
+                listing.h3_res2 = h3Indexes.h3_res2;
+                listing.h3_res3 = h3Indexes.h3_res3;
+                listing.h3_res4 = h3Indexes.h3_res4;
+                listing.h3_res5 = h3Indexes.h3_res5;
+                listing.h3_res6 = h3Indexes.h3_res6;
+                listing.h3_res7 = h3Indexes.h3_res7;
+                listing.h3_res8 = h3Indexes.h3_res8;
+                listing.h3_res9 = h3Indexes.h3_res9;
+                listing.h3_res10 = h3Indexes.h3_res10;
+              }
 
               // Update address with detailed info
               if (detailedData.address) {
                 listing.address = detailedData.address;
               }
 
-              console.log(`  ✓ ${listing.id}: ${detailedData.district} (${detailedData.latitude.toFixed(4)}, ${detailedData.longitude.toFixed(4)})`);
+              // Update Phase 2 fields from detail page
+              if (detailedData.buildingType) listing.buildingType = detailedData.buildingType;
+              if (detailedData.yearBuilt) listing.yearBuilt = detailedData.yearBuilt;
+              if (detailedData.condition) listing.condition = detailedData.condition;
+              if (detailedData.ownershipType) listing.ownershipType = detailedData.ownershipType;
+              if (detailedData.plotOwnership) listing.plotOwnership = detailedData.plotOwnership;
+              if (detailedData.heatingType) listing.heatingType = detailedData.heatingType;
+              if (detailedData.energyClass) listing.energyClass = detailedData.energyClass;
+              if (detailedData.isNewConstruction !== null) listing.isNewConstruction = detailedData.isNewConstruction;
+              if (detailedData.hasElevator !== null) listing.hasElevator = detailedData.hasElevator;
+              if (detailedData.hasSauna !== null) listing.hasSauna = detailedData.hasSauna;
+
+              const coordInfo = detailedData.latitude && detailedData.longitude
+                ? `(${detailedData.latitude.toFixed(4)}, ${detailedData.longitude.toFixed(4)})`
+                : '(fallback coords)';
+              const extraInfo = [
+                detailedData.ownershipType,
+                detailedData.plotOwnership,
+                detailedData.energyClass,
+              ].filter(Boolean).join(', ');
+              console.log(`  ✓ ${listing.id}: ${detailedData.district} ${coordInfo}${extraInfo ? ` [${extraInfo}]` : ''}`);
             } else {
               console.log(`  ⚠ ${listing.id}: using fallback coords (no detail page data)`);
             }

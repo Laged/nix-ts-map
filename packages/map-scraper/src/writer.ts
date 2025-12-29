@@ -68,18 +68,25 @@ export async function insertApartmentListings(
         latitude: listing.latitude,
         longitude: listing.longitude,
 
-        // Building characteristics - defaults until we enhance scraper
-        building_type: 'apartment',
-        year_built: 0,
-        condition: '',
+        // Building characteristics - from detail page extraction
+        building_type: listing.buildingType ?? '',
+        year_built: listing.yearBuilt ?? 0,
+        condition: listing.condition ?? '',
         floor: 0,
         total_floors: 0,
 
-        // Additional features - defaults until we enhance scraper
-        has_balcony: false,
-        has_elevator: false,
-        has_sauna: false,
-        has_parking: false,
+        // Additional features - from detail page extraction
+        has_balcony: false, // TODO: extract from detail page
+        has_elevator: listing.hasElevator ?? false,
+        has_sauna: listing.hasSauna ?? false,
+        has_parking: false, // TODO: extract from detail page
+
+        // Phase 2 fields - from detail page extraction
+        ownership_type: listing.ownershipType ?? '',
+        plot_ownership: listing.plotOwnership ?? '',
+        heating_type: listing.heatingType ?? '',
+        energy_class: listing.energyClass ?? '',
+        is_new_construction: listing.isNewConstruction ?? false,
 
         // Metadata
         source: listing.source,
