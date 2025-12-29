@@ -1,6 +1,81 @@
 import { GraphQLScalarType, Kind } from 'graphql';
-import type { Resolvers } from './generated/graphql';
+import type { Resolvers, ApartmentFilters } from './generated/graphql';
 import type { Context } from './context';
+
+/**
+ * Build WHERE clause conditions from filters
+ */
+function buildFilterConditions(filters: ApartmentFilters | null | undefined): string[] {
+  const conditions: string[] = [];
+
+  if (!filters) return conditions;
+
+  // City filter
+  if (filters.cities && filters.cities.length > 0) {
+    const cityList = filters.cities.map(c => `'${c.replace(/'/g, "''")}'`).join(',');
+    conditions.push(`city IN (${cityList})`);
+  }
+
+  // Rooms range
+  if (filters.minRooms != null) {
+    conditions.push(`rooms >= ${filters.minRooms}`);
+  }
+  if (filters.maxRooms != null) {
+    conditions.push(`rooms <= ${filters.maxRooms}`);
+  }
+
+  // Price range
+  if (filters.minPrice != null) {
+    conditions.push(`price >= ${filters.minPrice}`);
+  }
+  if (filters.maxPrice != null) {
+    conditions.push(`price <= ${filters.maxPrice}`);
+  }
+
+  // Size range
+  if (filters.minSize != null) {
+    conditions.push(`size_m2 >= ${filters.minSize}`);
+  }
+  if (filters.maxSize != null) {
+    conditions.push(`size_m2 <= ${filters.maxSize}`);
+  }
+
+  // Building type filter
+  if (filters.buildingTypes && filters.buildingTypes.length > 0) {
+    const typeList = filters.buildingTypes.map(t => `'${t.replace(/'/g, "''")}'`).join(',');
+    conditions.push(`building_type IN (${typeList})`);
+  }
+
+  // Year built range
+  if (filters.minYearBuilt != null) {
+    conditions.push(`year_built >= ${filters.minYearBuilt}`);
+  }
+  if (filters.maxYearBuilt != null) {
+    conditions.push(`year_built <= ${filters.maxYearBuilt}`);
+  }
+
+  // Condition filter
+  if (filters.conditions && filters.conditions.length > 0) {
+    const condList = filters.conditions.map(c => `'${c.replace(/'/g, "''")}'`).join(',');
+    conditions.push(`condition IN (${condList})`);
+  }
+
+  // Feature filters (boolean)
+  if (filters.hasBalcony === true) {
+    conditions.push(`has_balcony = 1`);
+  }
+  if (filters.hasElevator === true) {
+    conditions.push(`has_elevator = 1`);
+  }
+  if (filters.hasSauna === true) {
+    conditions.push(`has_sauna = 1`);
+  }
+  if (filters.hasParking === true) {
+    conditions.push(`has_parking = 1`);
+  }
+
+  return conditions;
+}
 
 /**
  * DateTime scalar resolver
@@ -144,31 +219,62 @@ export const resolvers: Resolvers<Context> = {
     /**
      * Fetch aggregated apartment data for hexagonal grid visualization
      */
-    hexGrid: async (_, { resolution, bbox }, { dbClient }) => {
+    hexGrid: async (_, { resolution, bbox, filters }, { dbClient }) => {
       const [minLat, minLon, maxLat, maxLon] = bbox;
-
-      // Query the materialized view for the requested resolution
-      const tableName = `apartments_per_hex_r${resolution}`;
       const h3ResColumn = `h3_res${resolution}`;
 
-      // Query aggregated apartment data
-      const query = `
-        SELECT
-          ${h3ResColumn} as h3Index,
-          countMerge(apartment_count) as apartmentCount,
-          avgMerge(avg_price_per_m2) as avgPricePerSqm,
-          avgMerge(avg_price) as avgPrice,
-          avgMerge(avg_size_m2) as avgSize,
-          avgMerge(avg_rooms) as avgRooms
-        FROM ${tableName} FINAL
-        WHERE ${h3ResColumn} != ''
-          AND ${h3ResColumn} != 'test'
-          AND length(${h3ResColumn}) > 0
-        GROUP BY h3Index
-        HAVING apartmentCount > 0
-      `;
+      // Build filter conditions
+      const filterConditions = buildFilterConditions(filters);
+      const hasFilters = filterConditions.length > 0;
 
-      console.log('[GraphQL] Hex grid query (resolution', resolution, '):', query);
+      let query: string;
+
+      if (hasFilters) {
+        // When filters are applied, query raw apartment_listings table
+        // to allow filtering on columns not in the materialized view
+        const filterWhere = filterConditions.length > 0
+          ? 'AND ' + filterConditions.join(' AND ')
+          : '';
+
+        query = `
+          SELECT
+            ${h3ResColumn} as h3Index,
+            count() as apartmentCount,
+            avg(price_per_m2) as avgPricePerSqm,
+            avg(price) as avgPrice,
+            avg(size_m2) as avgSize,
+            avg(rooms) as avgRooms
+          FROM apartment_listings FINAL
+          WHERE ${h3ResColumn} != ''
+            AND ${h3ResColumn} != 'test'
+            AND length(${h3ResColumn}) > 0
+            AND price > 0
+            AND size_m2 > 0
+            ${filterWhere}
+          GROUP BY h3Index
+          HAVING apartmentCount > 0
+        `;
+      } else {
+        // No filters - use materialized view for faster queries
+        const tableName = `apartments_per_hex_r${resolution}`;
+        query = `
+          SELECT
+            ${h3ResColumn} as h3Index,
+            countMerge(apartment_count) as apartmentCount,
+            avgMerge(avg_price_per_m2) as avgPricePerSqm,
+            avgMerge(avg_price) as avgPrice,
+            avgMerge(avg_size_m2) as avgSize,
+            avgMerge(avg_rooms) as avgRooms
+          FROM ${tableName} FINAL
+          WHERE ${h3ResColumn} != ''
+            AND ${h3ResColumn} != 'test'
+            AND length(${h3ResColumn}) > 0
+          GROUP BY h3Index
+          HAVING apartmentCount > 0
+        `;
+      }
+
+      console.log('[GraphQL] Hex grid query (resolution', resolution, ', filters:', hasFilters ? 'yes' : 'no', '):', query);
 
       const result = await dbClient.query({
         query,
@@ -202,8 +308,14 @@ export const resolvers: Resolvers<Context> = {
     /**
      * Fetch detailed summary for a specific hexagon
      */
-    hexSummary: async (_, { h3Index, resolution }, { dbClient }) => {
+    hexSummary: async (_, { h3Index, resolution, filters }, { dbClient }) => {
       const h3ResColumn = `h3_res${resolution}`;
+
+      // Build filter conditions
+      const filterConditions = buildFilterConditions(filters);
+      const filterWhere = filterConditions.length > 0
+        ? 'AND ' + filterConditions.join(' AND ')
+        : '';
 
       // Get aggregated stats for this hex
       const statsQuery = `
@@ -223,6 +335,7 @@ export const resolvers: Resolvers<Context> = {
         WHERE ${h3ResColumn} = '${h3Index}'
           AND price > 0
           AND size_m2 > 0
+          ${filterWhere}
       `;
 
       const statsResult = await dbClient.query({
@@ -265,8 +378,9 @@ export const resolvers: Resolvers<Context> = {
         FROM apartment_listings FINAL
         WHERE ${h3ResColumn} = '${h3Index}'
           AND price > 0
+          ${filterWhere}
         ORDER BY last_updated DESC
-        LIMIT 5
+        LIMIT 20
       `;
 
       const listingsResult = await dbClient.query({
@@ -322,13 +436,20 @@ export const resolvers: Resolvers<Context> = {
     /**
      * Fetch apartment statistics
      */
-    apartmentStats: async (_, __, { dbClient }) => {
+    apartmentStats: async (_, { filters }, { dbClient }) => {
+      // Build filter conditions
+      const filterConditions = buildFilterConditions(filters);
+      const filterWhere = filterConditions.length > 0
+        ? 'WHERE ' + filterConditions.join(' AND ')
+        : '';
+
       const query = `
         SELECT
           count() as totalListings,
           uniq(listing_id) as uniqueApartments,
           avg(price_per_m2) as avgPricePerSqm
-        FROM apartment_listings
+        FROM apartment_listings FINAL
+        ${filterWhere}
       `;
 
       const result = await dbClient.query({
@@ -343,11 +464,18 @@ export const resolvers: Resolvers<Context> = {
       }>>();
 
       // Count hexagons with data at resolution 6
-      const hexCountQuery = `
-        SELECT count() as hexCount
-        FROM apartments_per_hex_r6
-        WHERE h3_res6 != '' AND h3_res6 != 'test'
-      `;
+      const hexCountQuery = filterConditions.length > 0
+        ? `
+          SELECT uniq(h3_res6) as hexCount
+          FROM apartment_listings FINAL
+          WHERE h3_res6 != '' AND h3_res6 != 'test'
+            AND ${filterConditions.join(' AND ')}
+        `
+        : `
+          SELECT count() as hexCount
+          FROM apartments_per_hex_r6
+          WHERE h3_res6 != '' AND h3_res6 != 'test'
+        `;
 
       const hexResult = await dbClient.query({
         query: hexCountQuery,
@@ -361,6 +489,99 @@ export const resolvers: Resolvers<Context> = {
         uniqueApartments: data[0]?.uniqueApartments || 0,
         avgPricePerSqm: Math.round(data[0]?.avgPricePerSqm || 0),
         hexagonsWithData: hexData[0]?.hexCount || 0,
+      };
+    },
+
+    /**
+     * Fetch available filter options for UI dropdowns
+     */
+    filterOptions: async (_, __, { dbClient }) => {
+      // Get distinct cities
+      const citiesQuery = `
+        SELECT DISTINCT city
+        FROM apartment_listings
+        WHERE city != ''
+        ORDER BY city
+      `;
+
+      // Get distinct building types
+      const buildingTypesQuery = `
+        SELECT DISTINCT building_type
+        FROM apartment_listings
+        WHERE building_type != ''
+        ORDER BY building_type
+      `;
+
+      // Get distinct conditions
+      const conditionsQuery = `
+        SELECT DISTINCT condition
+        FROM apartment_listings
+        WHERE condition != ''
+        ORDER BY condition
+      `;
+
+      // Get price, size, year, and rooms ranges
+      const rangesQuery = `
+        SELECT
+          min(price) as minPrice,
+          max(price) as maxPrice,
+          min(size_m2) as minSize,
+          max(size_m2) as maxSize,
+          min(year_built) as minYearBuilt,
+          max(year_built) as maxYearBuilt,
+          min(rooms) as minRooms,
+          max(rooms) as maxRooms
+        FROM apartment_listings
+        WHERE price > 0 AND size_m2 > 0
+      `;
+
+      // Execute all queries in parallel
+      const [citiesResult, buildingTypesResult, conditionsResult, rangesResult] = await Promise.all([
+        dbClient.query({ query: citiesQuery, format: 'JSONEachRow' }),
+        dbClient.query({ query: buildingTypesQuery, format: 'JSONEachRow' }),
+        dbClient.query({ query: conditionsQuery, format: 'JSONEachRow' }),
+        dbClient.query({ query: rangesQuery, format: 'JSONEachRow' }),
+      ]);
+
+      const [citiesData, buildingTypesData, conditionsData, rangesData] = await Promise.all([
+        citiesResult.json<Array<{ city: string }>>(),
+        buildingTypesResult.json<Array<{ building_type: string }>>(),
+        conditionsResult.json<Array<{ condition: string }>>(),
+        rangesResult.json<Array<{
+          minPrice: number;
+          maxPrice: number;
+          minSize: number;
+          maxSize: number;
+          minYearBuilt: number;
+          maxYearBuilt: number;
+          minRooms: number;
+          maxRooms: number;
+        }>>(),
+      ]);
+
+      const ranges = rangesData[0] || {
+        minPrice: 0,
+        maxPrice: 2000000,
+        minSize: 10,
+        maxSize: 500,
+        minYearBuilt: 1900,
+        maxYearBuilt: new Date().getFullYear(),
+        minRooms: 1,
+        maxRooms: 10,
+      };
+
+      return {
+        cities: citiesData.map(c => c.city),
+        buildingTypes: buildingTypesData.map(b => b.building_type),
+        conditions: conditionsData.map(c => c.condition),
+        minPrice: ranges.minPrice || 0,
+        maxPrice: ranges.maxPrice || 2000000,
+        minSize: ranges.minSize || 10,
+        maxSize: ranges.maxSize || 500,
+        minYearBuilt: ranges.minYearBuilt || 1900,
+        maxYearBuilt: ranges.maxYearBuilt || new Date().getFullYear(),
+        minRooms: ranges.minRooms || 1,
+        maxRooms: ranges.maxRooms || 10,
       };
     },
 

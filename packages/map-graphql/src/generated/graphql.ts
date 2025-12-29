@@ -28,6 +28,40 @@ export type AircraftPosition = {
   longitude: Scalars['Float']['output'];
 };
 
+/** Input type for filtering apartment listings */
+export type ApartmentFilters = {
+  /** Filter by building types (e.g., ['kerrostalo', 'rivitalo']) */
+  buildingTypes?: InputMaybe<Array<Scalars['String']['input']>>;
+  /** Filter by city names (e.g., ['Helsinki', 'Espoo']) */
+  cities?: InputMaybe<Array<Scalars['String']['input']>>;
+  /** Filter by condition (e.g., ['hyvä', 'uusi']) */
+  conditions?: InputMaybe<Array<Scalars['String']['input']>>;
+  /** Filter for apartments with balcony */
+  hasBalcony?: InputMaybe<Scalars['Boolean']['input']>;
+  /** Filter for apartments with elevator */
+  hasElevator?: InputMaybe<Scalars['Boolean']['input']>;
+  /** Filter for apartments with parking */
+  hasParking?: InputMaybe<Scalars['Boolean']['input']>;
+  /** Filter for apartments with sauna */
+  hasSauna?: InputMaybe<Scalars['Boolean']['input']>;
+  /** Maximum price in euros */
+  maxPrice?: InputMaybe<Scalars['Int']['input']>;
+  /** Maximum number of rooms */
+  maxRooms?: InputMaybe<Scalars['Float']['input']>;
+  /** Maximum size in square meters */
+  maxSize?: InputMaybe<Scalars['Float']['input']>;
+  /** Maximum construction year */
+  maxYearBuilt?: InputMaybe<Scalars['Int']['input']>;
+  /** Minimum price in euros */
+  minPrice?: InputMaybe<Scalars['Int']['input']>;
+  /** Minimum number of rooms */
+  minRooms?: InputMaybe<Scalars['Float']['input']>;
+  /** Minimum size in square meters */
+  minSize?: InputMaybe<Scalars['Float']['input']>;
+  /** Minimum construction year */
+  minYearBuilt?: InputMaybe<Scalars['Int']['input']>;
+};
+
 /** Represents the current position and price of an apartment listing. */
 export type ApartmentPosition = {
   __typename?: 'ApartmentPosition';
@@ -66,6 +100,33 @@ export type ApartmentStats = {
   totalListings: Scalars['Int']['output'];
   /** Number of unique apartments */
   uniqueApartments: Scalars['Int']['output'];
+};
+
+/** Available filter options for UI dropdowns */
+export type FilterOptions = {
+  __typename?: 'FilterOptions';
+  /** List of available building types */
+  buildingTypes: Array<Scalars['String']['output']>;
+  /** List of available cities */
+  cities: Array<Scalars['String']['output']>;
+  /** List of available conditions */
+  conditions: Array<Scalars['String']['output']>;
+  /** Maximum price in the database */
+  maxPrice: Scalars['Int']['output'];
+  /** Maximum number of rooms */
+  maxRooms: Scalars['Float']['output'];
+  /** Maximum size in the database */
+  maxSize: Scalars['Float']['output'];
+  /** Maximum year built in the database */
+  maxYearBuilt: Scalars['Int']['output'];
+  /** Minimum price in the database */
+  minPrice: Scalars['Int']['output'];
+  /** Minimum number of rooms */
+  minRooms: Scalars['Float']['output'];
+  /** Minimum size in the database */
+  minSize: Scalars['Float']['output'];
+  /** Minimum year built in the database */
+  minYearBuilt: Scalars['Int']['output'];
 };
 
 /** @deprecated This type is for flight tracking. Use ApartmentStats instead. */
@@ -133,6 +194,8 @@ export type Query = {
   __typename?: 'Query';
   /** Fetches statistics about scraped apartment data. */
   apartmentStats: ApartmentStats;
+  /** Fetches available filter options for UI dropdowns. */
+  filterOptions: FilterOptions;
   /** @deprecated Use apartmentStats instead */
   flightStats: FlightStats;
   /**
@@ -155,13 +218,20 @@ export type Query = {
 };
 
 
+export type QueryApartmentStatsArgs = {
+  filters?: InputMaybe<ApartmentFilters>;
+};
+
+
 export type QueryHexGridArgs = {
   bbox: Array<Scalars['Float']['input']>;
+  filters?: InputMaybe<ApartmentFilters>;
   resolution: Scalars['Int']['input'];
 };
 
 
 export type QueryHexSummaryArgs = {
+  filters?: InputMaybe<ApartmentFilters>;
   h3Index: Scalars['String']['input'];
   resolution: Scalars['Int']['input'];
 };
@@ -175,6 +245,7 @@ export type QueryLatestAircraftPositionsArgs = {
 
 export type QueryLatestApartmentListingsArgs = {
   bbox: Array<Scalars['Float']['input']>;
+  filters?: InputMaybe<ApartmentFilters>;
   limit?: InputMaybe<Scalars['Int']['input']>;
 };
 
@@ -251,10 +322,12 @@ export type DirectiveResolverFn<TResult = {}, TParent = {}, TContext = {}, TArgs
 /** Mapping between all available schema types and the resolvers types */
 export type ResolversTypes = ResolversObject<{
   AircraftPosition: ResolverTypeWrapper<AircraftPosition>;
+  ApartmentFilters: ApartmentFilters;
   ApartmentPosition: ResolverTypeWrapper<ApartmentPosition>;
   ApartmentStats: ResolverTypeWrapper<ApartmentStats>;
   Boolean: ResolverTypeWrapper<Scalars['Boolean']['output']>;
   DateTime: ResolverTypeWrapper<Scalars['DateTime']['output']>;
+  FilterOptions: ResolverTypeWrapper<FilterOptions>;
   FlightStats: ResolverTypeWrapper<FlightStats>;
   Float: ResolverTypeWrapper<Scalars['Float']['output']>;
   HexGridCell: ResolverTypeWrapper<HexGridCell>;
@@ -267,10 +340,12 @@ export type ResolversTypes = ResolversObject<{
 /** Mapping between all available schema types and the resolvers parents */
 export type ResolversParentTypes = ResolversObject<{
   AircraftPosition: AircraftPosition;
+  ApartmentFilters: ApartmentFilters;
   ApartmentPosition: ApartmentPosition;
   ApartmentStats: ApartmentStats;
   Boolean: Scalars['Boolean']['output'];
   DateTime: Scalars['DateTime']['output'];
+  FilterOptions: FilterOptions;
   FlightStats: FlightStats;
   Float: Scalars['Float']['output'];
   HexGridCell: HexGridCell;
@@ -316,6 +391,21 @@ export interface DateTimeScalarConfig extends GraphQLScalarTypeConfig<ResolversT
   name: 'DateTime';
 }
 
+export type FilterOptionsResolvers<ContextType = Context, ParentType extends ResolversParentTypes['FilterOptions'] = ResolversParentTypes['FilterOptions']> = ResolversObject<{
+  buildingTypes?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
+  cities?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
+  conditions?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
+  maxPrice?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  maxRooms?: Resolver<ResolversTypes['Float'], ParentType, ContextType>;
+  maxSize?: Resolver<ResolversTypes['Float'], ParentType, ContextType>;
+  maxYearBuilt?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  minPrice?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  minRooms?: Resolver<ResolversTypes['Float'], ParentType, ContextType>;
+  minSize?: Resolver<ResolversTypes['Float'], ParentType, ContextType>;
+  minYearBuilt?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
 export type FlightStatsResolvers<ContextType = Context, ParentType extends ResolversParentTypes['FlightStats'] = ResolversParentTypes['FlightStats']> = ResolversObject<{
   totalEvents?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   uniqueFlights?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
@@ -350,7 +440,8 @@ export type HexSummaryResolvers<ContextType = Context, ParentType extends Resolv
 }>;
 
 export type QueryResolvers<ContextType = Context, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = ResolversObject<{
-  apartmentStats?: Resolver<ResolversTypes['ApartmentStats'], ParentType, ContextType>;
+  apartmentStats?: Resolver<ResolversTypes['ApartmentStats'], ParentType, ContextType, Partial<QueryApartmentStatsArgs>>;
+  filterOptions?: Resolver<ResolversTypes['FilterOptions'], ParentType, ContextType>;
   flightStats?: Resolver<ResolversTypes['FlightStats'], ParentType, ContextType>;
   hexGrid?: Resolver<Array<ResolversTypes['HexGridCell']>, ParentType, ContextType, RequireFields<QueryHexGridArgs, 'bbox' | 'resolution'>>;
   hexSummary?: Resolver<Maybe<ResolversTypes['HexSummary']>, ParentType, ContextType, RequireFields<QueryHexSummaryArgs, 'h3Index' | 'resolution'>>;
@@ -363,6 +454,7 @@ export type Resolvers<ContextType = Context> = ResolversObject<{
   ApartmentPosition?: ApartmentPositionResolvers<ContextType>;
   ApartmentStats?: ApartmentStatsResolvers<ContextType>;
   DateTime?: GraphQLScalarType;
+  FilterOptions?: FilterOptionsResolvers<ContextType>;
   FlightStats?: FlightStatsResolvers<ContextType>;
   HexGridCell?: HexGridCellResolvers<ContextType>;
   HexSummary?: HexSummaryResolvers<ContextType>;

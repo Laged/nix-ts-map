@@ -3,8 +3,10 @@ import { DeckGL } from '@deck.gl/react';
 import { H3HexagonLayer } from '@deck.gl/geo-layers';
 import { Map as MapLibreMap } from 'react-map-gl/maplibre';
 import { GET_LATEST_APARTMENT_LISTINGS, GET_HEX_GRID, GET_APARTMENT_STATS, GET_HEX_SUMMARY } from '../graphql/queries';
+import { FilterPanel } from './FilterPanel';
+import { useFilters } from '../context/FilterContext';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import * as h3 from 'h3-js';
 
 // Full Uusimaa region bounds (26 municipalities from Hanko to Loviisa)
@@ -15,15 +17,18 @@ const HELSINKI_BOUNDS = {
   maxLon: 26.3,   // East: Loviisa/Lapinjärvi
 };
 
-// Calculate center and zoom to show Uusimaa region
-const calculateHelsinkiViewState = () => {
-  const centerLon = (HELSINKI_BOUNDS.minLon + HELSINKI_BOUNDS.maxLon) / 2;
-  const centerLat = (HELSINKI_BOUNDS.minLat + HELSINKI_BOUNDS.maxLat) / 2;
+// Helsinki city center coordinates
+const HELSINKI_CENTER = {
+  latitude: 60.17,
+  longitude: 24.94,
+};
 
+// Calculate center and zoom focused on Helsinki
+const calculateHelsinkiViewState = () => {
   return {
-    longitude: centerLon,
-    latitude: centerLat,
-    zoom: 8,  // Zoomed out to show full Uusimaa region
+    longitude: HELSINKI_CENTER.longitude,
+    latitude: HELSINKI_CENTER.latitude,
+    zoom: 11,  // Zoomed in to Helsinki city
     pitch: 0,
     bearing: 0,
   };
@@ -131,37 +136,14 @@ interface HexSummaryData {
 
 export function FlightMap() {
   const [viewState, setViewState] = useState(INITIAL_VIEW_STATE);
-  const [baseHexGrid, setBaseHexGrid] = useState<Array<HexGridData>>([]);
   const [resolution, setResolution] = useState(8);
   const [hoveredHex, setHoveredHex] = useState<string | null>(null);
   const [hexSummary, setHexSummary] = useState<HexSummaryData | null>(null);
   const [selectedZone, setSelectedZone] = useState<string | null>(null);
+  const [showFilters, setShowFilters] = useState(true);
 
-  // Load cached hex polyfill data based on selected resolution
-  useEffect(() => {
-    fetch(`/hex_polyfill_r${resolution}.json`)
-      .then((res) => {
-        if (!res.ok) {
-          throw new Error(`HTTP error! status: ${res.status}`);
-        }
-        return res.json();
-      })
-      .then((data: Array<{ hex_id: string; resolution: number; center_lat: number; center_lon: number }>) => {
-        setBaseHexGrid(
-          data.map((hex) => ({
-            h3Index: hex.hex_id,
-            apartmentCount: 0,
-            avgPricePerSqm: 0,
-            avgPrice: 0,
-            avgSize: 0,
-            avgRooms: 0,
-          }))
-        );
-      })
-      .catch(() => {
-        setBaseHexGrid([]);
-      });
-  }, [resolution]);
+  // Get filter state from context
+  const { graphqlFilters, activeFilterCount, isFiltered } = useFilters();
 
   const bbox: [number, number, number, number] = [
     HELSINKI_BOUNDS.minLat,
@@ -170,27 +152,28 @@ export function FlightMap() {
     HELSINKI_BOUNDS.maxLon,
   ];
 
-  // Fetch latest apartment listings
+  // Fetch latest apartment listings (with filters)
   const { data: listingsData, loading: listingsLoading, error: listingsError } = useQuery(GET_LATEST_APARTMENT_LISTINGS, {
-    variables: { bbox, limit: 1000 },
+    variables: { bbox, limit: 1000, filters: graphqlFilters },
     pollInterval: 300000,
     errorPolicy: 'all',
   });
 
-  // Fetch hex grid data
+  // Fetch hex grid data (with filters)
   const { data: hexGridData, loading: hexGridLoading, error: hexGridError } = useQuery(GET_HEX_GRID, {
-    variables: { resolution, bbox },
+    variables: { resolution, bbox, filters: graphqlFilters },
     pollInterval: 300000,
     errorPolicy: 'all',
   });
 
-  // Fetch apartment statistics
+  // Fetch apartment statistics (with filters)
   const { data: statsData, loading: statsLoading } = useQuery(GET_APARTMENT_STATS, {
+    variables: { filters: graphqlFilters },
     pollInterval: 60000,
     errorPolicy: 'all',
   });
 
-  // Lazy query for hex summary on hover
+  // Lazy query for hex summary on hover (with filters)
   const [fetchHexSummary, { loading: hexSummaryLoading }] = useLazyQuery(GET_HEX_SUMMARY, {
     onCompleted: (data) => {
       if (data?.hexSummary) {
@@ -205,21 +188,21 @@ export function FlightMap() {
       if (info.object.h3Index !== hoveredHex) {
         setHoveredHex(info.object.h3Index);
         fetchHexSummary({
-          variables: { h3Index: info.object.h3Index, resolution },
+          variables: { h3Index: info.object.h3Index, resolution, filters: graphqlFilters },
         });
       }
     } else {
       setHoveredHex(null);
       setHexSummary(null);
     }
-  }, [hoveredHex, resolution, fetchHexSummary]);
+  }, [hoveredHex, resolution, fetchHexSummary, graphqlFilters]);
 
   const stats = statsData?.apartmentStats;
 
-  // Filter valid hex grid data
+  // Filter valid hex grid data - only hexes with apartments
   const hexGridDataFiltered = useMemo(() => {
     return (hexGridData?.hexGrid || []).filter(
-      (d: HexGridData) => d.h3Index && d.h3Index !== 'test' && d.h3Index.length > 0
+      (d: HexGridData) => d.h3Index && d.h3Index !== 'test' && d.h3Index.length > 0 && d.apartmentCount > 0
     );
   }, [hexGridData]);
 
@@ -244,11 +227,6 @@ export function FlightMap() {
       max: Math.max(...prices),
     };
   }, [hexGridDataFiltered]);
-
-  // Merge base hex grid with data
-  const mergedHexGrid = useMemo(() => {
-    return baseHexGrid.map((hex) => dataMap.get(hex.h3Index) || hex);
-  }, [baseHexGrid, dataMap]);
 
   // Enrich apartments with zone comparison data
   const apartmentsWithZoneData = useMemo((): ApartmentWithZoneData[] => {
@@ -279,10 +257,10 @@ export function FlightMap() {
       setSelectedZone(info.object.h3Index);
       // Fetch hex summary which includes recentListings for this specific hex
       fetchHexSummary({
-        variables: { h3Index: info.object.h3Index, resolution },
+        variables: { h3Index: info.object.h3Index, resolution, filters: graphqlFilters },
       });
     }
-  }, [resolution, fetchHexSummary]);
+  }, [resolution, fetchHexSummary, graphqlFilters]);
 
   // Close modal
   const closeModal = useCallback(() => {
@@ -290,10 +268,10 @@ export function FlightMap() {
   }, []);
 
   const layers = [
-    // H3 Hexagon Layer - 2D zone price heatmap
+    // H3 Hexagon Layer - 2D zone price heatmap (only hexes with data)
     new H3HexagonLayer({
       id: 'h3-hexagon-price-layer',
-      data: mergedHexGrid,
+      data: hexGridDataFiltered,
       getHexagon: (d) => d.h3Index,
       getFillColor: (d: HexGridData) => {
         if (d.h3Index === hoveredHex || d.h3Index === selectedZone) {
@@ -376,7 +354,7 @@ export function FlightMap() {
             id="resolution-slider"
             type="range"
             min="4"
-            max="8"
+            max="10"
             value={resolution}
             onChange={(e) => setResolution(parseInt(e.target.value))}
             style={{ width: '100%' }}
@@ -387,6 +365,8 @@ export function FlightMap() {
             {resolution === 6 && 'Area (~3km)'}
             {resolution === 7 && 'Block (~1km)'}
             {resolution === 8 && 'Street (~500m)'}
+            {resolution === 9 && 'Building (~175m)'}
+            {resolution === 10 && 'Address (~65m)'}
           </div>
         </div>
       </div>
@@ -480,9 +460,10 @@ export function FlightMap() {
           <div>
             <div style={{ marginBottom: '4px' }}>
               <strong>Listings:</strong> {stats.uniqueApartments.toLocaleString()}
+              {isFiltered && <span style={{ color: '#60a5fa', marginLeft: '4px' }}>(filtered)</span>}
             </div>
             <div style={{ marginBottom: '4px' }}>
-              <strong>City Avg €/m²:</strong> {stats.avgPricePerSqm.toLocaleString()}€
+              <strong>Avg €/m²:</strong> {stats.avgPricePerSqm.toLocaleString()}€
             </div>
             <div style={{ marginBottom: '4px' }}>
               <strong>Visible:</strong> {apartmentsWithZoneData.length.toLocaleString()}
@@ -494,7 +475,46 @@ export function FlightMap() {
         ) : (
           <div>No stats available</div>
         )}
+
+        {/* Filter toggle button */}
+        <button
+          onClick={() => setShowFilters(!showFilters)}
+          style={{
+            marginTop: '12px',
+            width: '100%',
+            padding: '8px 12px',
+            background: isFiltered ? '#3b82f6' : 'rgba(255,255,255,0.1)',
+            border: 'none',
+            borderRadius: '6px',
+            color: 'white',
+            fontSize: '13px',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px',
+          }}
+        >
+          🔍 {showFilters ? 'Hide' : 'Show'} Filters
+          {activeFilterCount > 0 && (
+            <span style={{
+              background: 'rgba(255,255,255,0.2)',
+              borderRadius: '10px',
+              padding: '2px 8px',
+              fontSize: '11px',
+            }}>
+              {activeFilterCount}
+            </span>
+          )}
+        </button>
       </div>
+
+      {/* Filter Panel */}
+      {showFilters && (
+        <div style={{ position: 'absolute', top: 200, left: 10 }}>
+          <FilterPanel onClose={() => setShowFilters(false)} />
+        </div>
+      )}
 
       {/* Hex Summary Panel - shown on hex hover */}
       {hoveredHex && hexSummary && !selectedZone && (

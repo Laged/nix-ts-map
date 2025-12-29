@@ -1,28 +1,121 @@
 scalar DateTime
 
+"""
+Input type for filtering apartment listings
+"""
+input ApartmentFilters {
+  """Filter by city names (e.g., ['Helsinki', 'Espoo'])"""
+  cities: [String!]
+
+  """Minimum number of rooms"""
+  minRooms: Float
+
+  """Maximum number of rooms"""
+  maxRooms: Float
+
+  """Minimum price in euros"""
+  minPrice: Int
+
+  """Maximum price in euros"""
+  maxPrice: Int
+
+  """Minimum size in square meters"""
+  minSize: Float
+
+  """Maximum size in square meters"""
+  maxSize: Float
+
+  """Filter by building types (e.g., ['kerrostalo', 'rivitalo'])"""
+  buildingTypes: [String!]
+
+  """Minimum construction year"""
+  minYearBuilt: Int
+
+  """Maximum construction year"""
+  maxYearBuilt: Int
+
+  """Filter by condition (e.g., ['hyvä', 'uusi'])"""
+  conditions: [String!]
+
+  """Filter for apartments with balcony"""
+  hasBalcony: Boolean
+
+  """Filter for apartments with elevator"""
+  hasElevator: Boolean
+
+  """Filter for apartments with sauna"""
+  hasSauna: Boolean
+
+  """Filter for apartments with parking"""
+  hasParking: Boolean
+}
+
+"""
+Available filter options for UI dropdowns
+"""
+type FilterOptions {
+  """List of available cities"""
+  cities: [String!]!
+
+  """List of available building types"""
+  buildingTypes: [String!]!
+
+  """List of available conditions"""
+  conditions: [String!]!
+
+  """Minimum price in the database"""
+  minPrice: Int!
+
+  """Maximum price in the database"""
+  maxPrice: Int!
+
+  """Minimum size in the database"""
+  minSize: Float!
+
+  """Maximum size in the database"""
+  maxSize: Float!
+
+  """Minimum year built in the database"""
+  minYearBuilt: Int!
+
+  """Maximum year built in the database"""
+  maxYearBuilt: Int!
+
+  """Minimum number of rooms"""
+  minRooms: Float!
+
+  """Maximum number of rooms"""
+  maxRooms: Float!
+}
+
 type Query {
   """
   Fetches the most recent apartment listings within a bounding box.
   Returns the latest price and details for each unique listing.
   """
-  latestApartmentListings(bbox: [Float!]!, limit: Int): [ApartmentPosition!]!
+  latestApartmentListings(bbox: [Float!]!, limit: Int, filters: ApartmentFilters): [ApartmentPosition!]!
 
   """
   Fetches aggregated apartment price data for a hexagonal grid.
   Used for heatmap visualization of price per square meter.
   """
-  hexGrid(resolution: Int!, bbox: [Float!]!): [HexGridCell!]!
+  hexGrid(resolution: Int!, bbox: [Float!]!, filters: ApartmentFilters): [HexGridCell!]!
 
   """
   Fetches detailed summary for a specific hexagon.
   Used for hover tooltips and detailed hex information.
   """
-  hexSummary(h3Index: String!, resolution: Int!): HexSummary
+  hexSummary(h3Index: String!, resolution: Int!, filters: ApartmentFilters): HexSummary
 
   """
   Fetches statistics about scraped apartment data.
   """
-  apartmentStats: ApartmentStats!
+  apartmentStats(filters: ApartmentFilters): ApartmentStats!
+
+  """
+  Fetches available filter options for UI dropdowns.
+  """
+  filterOptions: FilterOptions!
 
   # Legacy flight endpoints - deprecated
   """

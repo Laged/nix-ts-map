@@ -4,8 +4,8 @@ import { gql } from '@apollo/client';
  * Fetch latest apartment listings within a bounding box
  */
 export const GET_LATEST_APARTMENT_LISTINGS = gql`
-  query GetLatestApartmentListings($bbox: [Float!]!, $limit: Int) {
-    latestApartmentListings(bbox: $bbox, limit: $limit) {
+  query GetLatestApartmentListings($bbox: [Float!]!, $limit: Int, $filters: ApartmentFilters) {
+    latestApartmentListings(bbox: $bbox, limit: $limit, filters: $filters) {
       listingId
       latitude
       longitude
@@ -25,8 +25,8 @@ export const GET_LATEST_APARTMENT_LISTINGS = gql`
  * Fetch aggregated apartment data for hexagonal grid visualization
  */
 export const GET_HEX_GRID = gql`
-  query GetHexGrid($resolution: Int!, $bbox: [Float!]!) {
-    hexGrid(resolution: $resolution, bbox: $bbox) {
+  query GetHexGrid($resolution: Int!, $bbox: [Float!]!, $filters: ApartmentFilters) {
+    hexGrid(resolution: $resolution, bbox: $bbox, filters: $filters) {
       h3Index
       apartmentCount
       avgPricePerSqm
@@ -41,8 +41,8 @@ export const GET_HEX_GRID = gql`
  * Fetch apartment statistics
  */
 export const GET_APARTMENT_STATS = gql`
-  query GetApartmentStats {
-    apartmentStats {
+  query GetApartmentStats($filters: ApartmentFilters) {
+    apartmentStats(filters: $filters) {
       totalListings
       uniqueApartments
       avgPricePerSqm
@@ -55,8 +55,8 @@ export const GET_APARTMENT_STATS = gql`
  * Fetch detailed summary for a specific hexagon
  */
 export const GET_HEX_SUMMARY = gql`
-  query GetHexSummary($h3Index: String!, $resolution: Int!) {
-    hexSummary(h3Index: $h3Index, resolution: $resolution) {
+  query GetHexSummary($h3Index: String!, $resolution: Int!, $filters: ApartmentFilters) {
+    hexSummary(h3Index: $h3Index, resolution: $resolution, filters: $filters) {
       h3Index
       apartmentCount
       avgPricePerSqm
@@ -78,6 +78,27 @@ export const GET_HEX_SUMMARY = gql`
         address
         url
       }
+    }
+  }
+`;
+
+/**
+ * Fetch available filter options for UI dropdowns
+ */
+export const GET_FILTER_OPTIONS = gql`
+  query GetFilterOptions {
+    filterOptions {
+      cities
+      buildingTypes
+      conditions
+      minPrice
+      maxPrice
+      minSize
+      maxSize
+      minYearBuilt
+      maxYearBuilt
+      minRooms
+      maxRooms
     }
   }
 `;
