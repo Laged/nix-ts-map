@@ -136,7 +136,6 @@ export function FlightMap() {
   const [hoveredHex, setHoveredHex] = useState<string | null>(null);
   const [hexSummary, setHexSummary] = useState<HexSummaryData | null>(null);
   const [selectedZone, setSelectedZone] = useState<string | null>(null);
-  const [selectedZoneApartments, setSelectedZoneApartments] = useState<ApartmentWithZoneData[]>([]);
 
   // Load cached hex polyfill data based on selected resolution
   useEffect(() => {
@@ -274,20 +273,20 @@ export function FlightMap() {
   }, [listingsData, resolution, dataMap]);
 
   // Handle hex click - show modal with apartments in zone
+  // Fetches listings from the backend instead of filtering pre-loaded data
   const handleHexClick = useCallback((info: { object?: HexGridData }) => {
     if (info.object && info.object.h3Index && info.object.apartmentCount > 0) {
-      const zoneApartments = apartmentsWithZoneData.filter(
-        (apt) => apt.h3Index === info.object!.h3Index
-      );
       setSelectedZone(info.object.h3Index);
-      setSelectedZoneApartments(zoneApartments);
+      // Fetch hex summary which includes recentListings for this specific hex
+      fetchHexSummary({
+        variables: { h3Index: info.object.h3Index, resolution },
+      });
     }
-  }, [apartmentsWithZoneData]);
+  }, [resolution, fetchHexSummary]);
 
   // Close modal
   const closeModal = useCallback(() => {
     setSelectedZone(null);
-    setSelectedZoneApartments([]);
   }, []);
 
   const layers = [
@@ -624,9 +623,9 @@ export function FlightMap() {
                   🏠 Apartments in Zone
                 </h2>
                 <p style={{ margin: '4px 0 0', color: 'rgba(255,255,255,0.6)', fontSize: '14px' }}>
-                  {selectedZoneApartments.length} listings found
-                  {dataMap.get(selectedZone) && (
-                    <span> • Avg: {dataMap.get(selectedZone)!.avgPricePerSqm.toLocaleString()}€/m²</span>
+                  {hexSummary?.recentListings?.length || 0} listings found
+                  {hexSummary && (
+                    <span> • Avg: {hexSummary.avgPricePerSqm.toLocaleString()}€/m²</span>
                   )}
                 </p>
               </div>
@@ -661,15 +660,19 @@ export function FlightMap() {
                 padding: '4px',
               }}
             >
-              {selectedZoneApartments.length === 0 ? (
+              {hexSummaryLoading ? (
+                <div style={{ color: 'rgba(255,255,255,0.6)', padding: '40px', textAlign: 'center', gridColumn: '1 / -1' }}>
+                  Loading apartments...
+                </div>
+              ) : !hexSummary?.recentListings || hexSummary.recentListings.length === 0 ? (
                 <div style={{ color: 'rgba(255,255,255,0.6)', padding: '40px', textAlign: 'center', gridColumn: '1 / -1' }}>
                   No apartments found in this zone. Try scraping more data.
                 </div>
               ) : (
-                selectedZoneApartments
+                [...hexSummary.recentListings]
                   .sort((a, b) => a.pricePerSqm - b.pricePerSqm)
                   .map((apt) => {
-                    const zoneAvg = dataMap.get(apt.h3Index)?.avgPricePerSqm || 0;
+                    const zoneAvg = hexSummary.avgPricePerSqm || 0;
                     const deviation = zoneAvg > 0 ? ((apt.pricePerSqm - zoneAvg) / zoneAvg) * 100 : 0;
                     const isGoodDeal = deviation < -5;
                     const isExpensive = deviation > 5;
