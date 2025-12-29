@@ -15,6 +15,11 @@ interface FilterOptions {
   maxYearBuilt: number;
   minRooms: number;
   maxRooms: number;
+  // Phase 2 options
+  ownershipTypes: string[];
+  plotOwnership: string[];
+  heatingTypes: string[];
+  energyClasses: string[];
 }
 
 interface FilterPanelProps {
@@ -86,10 +91,38 @@ export function FilterPanel({ onClose }: FilterPanelProps) {
     updateFilter('conditions', newConditions);
   };
 
-  const toggleFeature = (feature: 'hasBalcony' | 'hasElevator' | 'hasSauna' | 'hasParking') => {
+  const toggleFeature = (feature: 'hasBalcony' | 'hasElevator' | 'hasSauna' | 'hasParking' | 'isNewConstruction') => {
     const current = filters[feature];
     // Cycle through: null -> true -> null (skip false for cleaner UX)
     updateFilter(feature, current === null ? true : null);
+  };
+
+  const toggleOwnershipType = (type: string) => {
+    const newTypes = filters.ownershipTypes.includes(type)
+      ? filters.ownershipTypes.filter(t => t !== type)
+      : [...filters.ownershipTypes, type];
+    updateFilter('ownershipTypes', newTypes);
+  };
+
+  const togglePlotOwnership = (type: string) => {
+    const newTypes = filters.plotOwnership.includes(type)
+      ? filters.plotOwnership.filter(t => t !== type)
+      : [...filters.plotOwnership, type];
+    updateFilter('plotOwnership', newTypes);
+  };
+
+  const toggleHeatingType = (type: string) => {
+    const newTypes = filters.heatingTypes.includes(type)
+      ? filters.heatingTypes.filter(t => t !== type)
+      : [...filters.heatingTypes, type];
+    updateFilter('heatingTypes', newTypes);
+  };
+
+  const toggleEnergyClass = (cls: string) => {
+    const newClasses = filters.energyClasses.includes(cls)
+      ? filters.energyClasses.filter(c => c !== cls)
+      : [...filters.energyClasses, cls];
+    updateFilter('energyClasses', newClasses);
   };
 
   const formatPrice = (price: number | null): string => {
@@ -374,8 +407,102 @@ export function FilterPanel({ onClose }: FilterPanelProps) {
               >
                 🚗 Parking
               </button>
+              <button
+                onClick={() => toggleFeature('isNewConstruction')}
+                style={{
+                  ...featureButtonStyle,
+                  ...(filters.isNewConstruction ? activeFeatureStyle : {}),
+                }}
+              >
+                🆕 New Build
+              </button>
             </div>
           </div>
+
+          {/* Ownership Type (Phase 2) */}
+          {options?.ownershipTypes && options.ownershipTypes.length > 0 && (
+            <div style={sectionStyle}>
+              <div style={sectionHeaderStyle}>🏠 Ownership Type</div>
+              <div style={checkboxGridStyle}>
+                {options.ownershipTypes.map(type => (
+                  <label key={type} style={checkboxLabelStyle}>
+                    <input
+                      type="checkbox"
+                      checked={filters.ownershipTypes.includes(type)}
+                      onChange={() => toggleOwnershipType(type)}
+                      style={checkboxStyle}
+                    />
+                    {type === 'omistus' ? 'Omistus (Own)' :
+                     type === 'asumisoikeus' ? 'Asumisoikeus (Right-of-occupancy)' :
+                     type === 'osaomistus' ? 'Osaomistus (Part ownership)' : type}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Plot Ownership (Phase 2) */}
+          {options?.plotOwnership && options.plotOwnership.length > 0 && (
+            <div style={sectionStyle}>
+              <div style={sectionHeaderStyle}>🏞️ Plot Ownership</div>
+              <div style={checkboxGridStyle}>
+                {options.plotOwnership.map(type => (
+                  <label key={type} style={checkboxLabelStyle}>
+                    <input
+                      type="checkbox"
+                      checked={filters.plotOwnership.includes(type)}
+                      onChange={() => togglePlotOwnership(type)}
+                      style={checkboxStyle}
+                    />
+                    {type === 'oma' ? 'Oma (Owned)' :
+                     type === 'vuokra' ? 'Vuokra (Leased)' :
+                     type === 'valinnainen' ? 'Valinnainen (Optional)' : type}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Energy Class (Phase 2) */}
+          {options?.energyClasses && options.energyClasses.length > 0 && (
+            <div style={sectionStyle}>
+              <div style={sectionHeaderStyle}>⚡ Energy Class</div>
+              <div style={pillContainerStyle}>
+                {options.energyClasses.map(cls => (
+                  <button
+                    key={cls}
+                    onClick={() => toggleEnergyClass(cls)}
+                    style={{
+                      ...pillStyle,
+                      ...(filters.energyClasses.includes(cls) ? activePillStyle : {}),
+                    }}
+                  >
+                    {cls}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Heating Type (Phase 2) */}
+          {options?.heatingTypes && options.heatingTypes.length > 0 && (
+            <div style={sectionStyle}>
+              <div style={sectionHeaderStyle}>🔥 Heating Type</div>
+              <div style={checkboxGridStyle}>
+                {options.heatingTypes.map(type => (
+                  <label key={type} style={checkboxLabelStyle}>
+                    <input
+                      type="checkbox"
+                      checked={filters.heatingTypes.includes(type)}
+                      onChange={() => toggleHeatingType(type)}
+                      style={checkboxStyle}
+                    />
+                    {type}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

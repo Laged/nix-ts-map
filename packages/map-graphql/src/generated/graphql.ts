@@ -36,6 +36,8 @@ export type ApartmentFilters = {
   cities?: InputMaybe<Array<Scalars['String']['input']>>;
   /** Filter by condition (e.g., ['hyvä', 'uusi']) */
   conditions?: InputMaybe<Array<Scalars['String']['input']>>;
+  /** Filter by energy class (e.g., ['A', 'B', 'C']) */
+  energyClasses?: InputMaybe<Array<Scalars['String']['input']>>;
   /** Filter for apartments with balcony */
   hasBalcony?: InputMaybe<Scalars['Boolean']['input']>;
   /** Filter for apartments with elevator */
@@ -44,6 +46,10 @@ export type ApartmentFilters = {
   hasParking?: InputMaybe<Scalars['Boolean']['input']>;
   /** Filter for apartments with sauna */
   hasSauna?: InputMaybe<Scalars['Boolean']['input']>;
+  /** Filter by heating type (e.g., ['kaukolämpö', 'maalämpö']) */
+  heatingTypes?: InputMaybe<Array<Scalars['String']['input']>>;
+  /** Filter for new construction only */
+  isNewConstruction?: InputMaybe<Scalars['Boolean']['input']>;
   /** Maximum price in euros */
   maxPrice?: InputMaybe<Scalars['Int']['input']>;
   /** Maximum number of rooms */
@@ -60,6 +66,10 @@ export type ApartmentFilters = {
   minSize?: InputMaybe<Scalars['Float']['input']>;
   /** Minimum construction year */
   minYearBuilt?: InputMaybe<Scalars['Int']['input']>;
+  /** Filter by ownership type (e.g., ['omistus', 'asumisoikeus']) */
+  ownershipTypes?: InputMaybe<Array<Scalars['String']['input']>>;
+  /** Filter by plot ownership (e.g., ['oma', 'vuokra']) */
+  plotOwnership?: InputMaybe<Array<Scalars['String']['input']>>;
 };
 
 /** Represents the current position and price of an apartment listing. */
@@ -111,6 +121,10 @@ export type FilterOptions = {
   cities: Array<Scalars['String']['output']>;
   /** List of available conditions */
   conditions: Array<Scalars['String']['output']>;
+  /** List of available energy classes */
+  energyClasses: Array<Scalars['String']['output']>;
+  /** List of available heating types */
+  heatingTypes: Array<Scalars['String']['output']>;
   /** Maximum price in the database */
   maxPrice: Scalars['Int']['output'];
   /** Maximum number of rooms */
@@ -127,6 +141,10 @@ export type FilterOptions = {
   minSize: Scalars['Float']['output'];
   /** Minimum year built in the database */
   minYearBuilt: Scalars['Int']['output'];
+  /** List of available ownership types */
+  ownershipTypes: Array<Scalars['String']['output']>;
+  /** List of available plot ownership options */
+  plotOwnership: Array<Scalars['String']['output']>;
 };
 
 /** @deprecated This type is for flight tracking. Use ApartmentStats instead. */
@@ -395,6 +413,8 @@ export type FilterOptionsResolvers<ContextType = Context, ParentType extends Res
   buildingTypes?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
   cities?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
   conditions?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
+  energyClasses?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
+  heatingTypes?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
   maxPrice?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   maxRooms?: Resolver<ResolversTypes['Float'], ParentType, ContextType>;
   maxSize?: Resolver<ResolversTypes['Float'], ParentType, ContextType>;
@@ -403,6 +423,8 @@ export type FilterOptionsResolvers<ContextType = Context, ParentType extends Res
   minRooms?: Resolver<ResolversTypes['Float'], ParentType, ContextType>;
   minSize?: Resolver<ResolversTypes['Float'], ParentType, ContextType>;
   minYearBuilt?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  ownershipTypes?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
+  plotOwnership?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 

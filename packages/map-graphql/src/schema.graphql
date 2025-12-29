@@ -48,6 +48,21 @@ input ApartmentFilters {
 
   """Filter for apartments with parking"""
   hasParking: Boolean
+
+  """Filter by ownership type (e.g., ['omistus', 'asumisoikeus'])"""
+  ownershipTypes: [String!]
+
+  """Filter by plot ownership (e.g., ['oma', 'vuokra'])"""
+  plotOwnership: [String!]
+
+  """Filter by heating type (e.g., ['kaukolämpö', 'maalämpö'])"""
+  heatingTypes: [String!]
+
+  """Filter by energy class (e.g., ['A', 'B', 'C'])"""
+  energyClasses: [String!]
+
+  """Filter for new construction only"""
+  isNewConstruction: Boolean
 }
 
 """
@@ -86,6 +101,18 @@ type FilterOptions {
 
   """Maximum number of rooms"""
   maxRooms: Float!
+
+  """List of available ownership types"""
+  ownershipTypes: [String!]!
+
+  """List of available plot ownership options"""
+  plotOwnership: [String!]!
+
+  """List of available heating types"""
+  heatingTypes: [String!]!
+
+  """List of available energy classes"""
+  energyClasses: [String!]!
 }
 
 type Query {

@@ -19,6 +19,12 @@ export interface FilterState {
   hasElevator: boolean | null;
   hasSauna: boolean | null;
   hasParking: boolean | null;
+  // Phase 2 fields
+  ownershipTypes: string[];
+  plotOwnership: string[];
+  heatingTypes: string[];
+  energyClasses: string[];
+  isNewConstruction: boolean | null;
 }
 
 /**
@@ -40,6 +46,12 @@ export const DEFAULT_FILTERS: FilterState = {
   hasElevator: null,
   hasSauna: null,
   hasParking: null,
+  // Phase 2 fields - default to empty/null (show all)
+  ownershipTypes: [],
+  plotOwnership: [],
+  heatingTypes: [],
+  energyClasses: [],
+  isNewConstruction: null,
 };
 
 /**
@@ -125,6 +137,27 @@ function toGraphQLFilters(filters: FilterState): Record<string, unknown> | null 
     result.hasParking = filters.hasParking;
     hasActiveFilter = true;
   }
+  // Phase 2 filters
+  if (filters.ownershipTypes.length > 0) {
+    result.ownershipTypes = filters.ownershipTypes;
+    hasActiveFilter = true;
+  }
+  if (filters.plotOwnership.length > 0) {
+    result.plotOwnership = filters.plotOwnership;
+    hasActiveFilter = true;
+  }
+  if (filters.heatingTypes.length > 0) {
+    result.heatingTypes = filters.heatingTypes;
+    hasActiveFilter = true;
+  }
+  if (filters.energyClasses.length > 0) {
+    result.energyClasses = filters.energyClasses;
+    hasActiveFilter = true;
+  }
+  if (filters.isNewConstruction != null) {
+    result.isNewConstruction = filters.isNewConstruction;
+    hasActiveFilter = true;
+  }
 
   return hasActiveFilter ? result : null;
 }
@@ -146,6 +179,12 @@ function countActiveFilters(filters: FilterState): number {
   if (filters.hasElevator != null) count++;
   if (filters.hasSauna != null) count++;
   if (filters.hasParking != null) count++;
+  // Phase 2 filters
+  if (filters.ownershipTypes.length > 0) count++;
+  if (filters.plotOwnership.length > 0) count++;
+  if (filters.heatingTypes.length > 0) count++;
+  if (filters.energyClasses.length > 0) count++;
+  if (filters.isNewConstruction != null) count++;
 
   return count;
 }

@@ -6,6 +6,88 @@
  * while maintaining the same H3 geospatial indexing architecture.
  */
 
+// ============================================================================
+// ENUMS AND VALUE MAPPINGS
+// ============================================================================
+
+/**
+ * Ownership type (Asumistyyppi) - How the apartment is owned
+ */
+export const OWNERSHIP_TYPES = {
+  omistus: 'omistus',           // Ownership (full ownership)
+  asumisoikeus: 'asumisoikeus', // Right-of-occupancy
+  osaomistus: 'osaomistus',     // Part ownership
+} as const;
+
+export type OwnershipType = keyof typeof OWNERSHIP_TYPES | '';
+
+/**
+ * Plot ownership (Tontin omistus) - Land ownership status
+ */
+export const PLOT_OWNERSHIP_TYPES = {
+  oma: 'oma',               // Owned plot
+  vuokra: 'vuokra',         // Leased plot
+  valinnainen: 'valinnainen', // Optional lease (can be purchased)
+} as const;
+
+export type PlotOwnership = keyof typeof PLOT_OWNERSHIP_TYPES | '';
+
+/**
+ * Heating types (Lämmitys)
+ */
+export const HEATING_TYPES = {
+  'kaukolämpö': 'kaukolämpö',           // District heating
+  'maalämpö': 'maalämpö',               // Geothermal
+  'sähkö': 'sähkö',                     // Electric
+  'öljy': 'öljy',                       // Oil
+  'kaasu': 'kaasu',                     // Gas
+  'puu': 'puu',                         // Wood
+  'pelletti': 'pelletti',               // Pellet
+  'ilmalämpöpumppu': 'ilmalämpöpumppu', // Air heat pump
+  'vesikiertoinen': 'vesikiertoinen',   // Water circulation
+  'suora sähkö': 'suora sähkö',         // Direct electric
+  'muu': 'muu',                         // Other
+} as const;
+
+export type HeatingType = keyof typeof HEATING_TYPES | '';
+
+/**
+ * Building types (Talotyyppi)
+ */
+export const BUILDING_TYPES = {
+  kerrostalo: 'kerrostalo',       // Apartment building
+  rivitalo: 'rivitalo',           // Row house
+  paritalo: 'paritalo',           // Semi-detached house
+  omakotitalo: 'omakotitalo',     // Detached house
+  'puutalo-osake': 'puutalo-osake', // Wooden apartment
+  luhtitalo: 'luhtitalo',         // Gallery access building
+} as const;
+
+export type BuildingType = keyof typeof BUILDING_TYPES | '';
+
+/**
+ * Condition types (Kunto)
+ */
+export const CONDITIONS = {
+  uusi: 'uusi',               // New
+  hyvä: 'hyvä',               // Good
+  tyydyttävä: 'tyydyttävä',   // Satisfactory
+  välttävä: 'välttävä',       // Fair
+  huono: 'huono',             // Poor
+} as const;
+
+export type Condition = keyof typeof CONDITIONS | '';
+
+/**
+ * Energy class ratings (A-G)
+ */
+export const ENERGY_CLASSES = ['A', 'B', 'C', 'D', 'E', 'F', 'G'] as const;
+export type EnergyClass = typeof ENERGY_CLASSES[number] | '';
+
+// ============================================================================
+// DATA TYPES
+// ============================================================================
+
 /**
  * Data source identifier for apartment listing data.
  * Used to track the origin of data for debugging and source-specific logic.

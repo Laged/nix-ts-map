@@ -99,6 +99,10 @@ export const GET_FILTER_OPTIONS = gql`
       maxYearBuilt
       minRooms
       maxRooms
+      ownershipTypes
+      plotOwnership
+      heatingTypes
+      energyClasses
     }
   }
 `;

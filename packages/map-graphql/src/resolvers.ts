@@ -74,6 +74,35 @@ function buildFilterConditions(filters: ApartmentFilters | null | undefined): st
     conditions.push(`has_parking = 1`);
   }
 
+  // Ownership type filter (Phase 2)
+  if (filters.ownershipTypes && filters.ownershipTypes.length > 0) {
+    const typeList = filters.ownershipTypes.map(t => `'${t.replace(/'/g, "''")}'`).join(',');
+    conditions.push(`ownership_type IN (${typeList})`);
+  }
+
+  // Plot ownership filter (Phase 2)
+  if (filters.plotOwnership && filters.plotOwnership.length > 0) {
+    const plotList = filters.plotOwnership.map(p => `'${p.replace(/'/g, "''")}'`).join(',');
+    conditions.push(`plot_ownership IN (${plotList})`);
+  }
+
+  // Heating type filter (Phase 2)
+  if (filters.heatingTypes && filters.heatingTypes.length > 0) {
+    const heatList = filters.heatingTypes.map(h => `'${h.replace(/'/g, "''")}'`).join(',');
+    conditions.push(`heating_type IN (${heatList})`);
+  }
+
+  // Energy class filter (Phase 2)
+  if (filters.energyClasses && filters.energyClasses.length > 0) {
+    const energyList = filters.energyClasses.map(e => `'${e.replace(/'/g, "''")}'`).join(',');
+    conditions.push(`energy_class IN (${energyList})`);
+  }
+
+  // New construction filter (Phase 2)
+  if (filters.isNewConstruction === true) {
+    conditions.push(`is_new_construction = 1`);
+  }
+
   return conditions;
 }
 
@@ -520,6 +549,38 @@ export const resolvers: Resolvers<Context> = {
         ORDER BY condition
       `;
 
+      // Get distinct ownership types (Phase 2)
+      const ownershipTypesQuery = `
+        SELECT DISTINCT ownership_type
+        FROM apartment_listings
+        WHERE ownership_type != ''
+        ORDER BY ownership_type
+      `;
+
+      // Get distinct plot ownership options (Phase 2)
+      const plotOwnershipQuery = `
+        SELECT DISTINCT plot_ownership
+        FROM apartment_listings
+        WHERE plot_ownership != ''
+        ORDER BY plot_ownership
+      `;
+
+      // Get distinct heating types (Phase 2)
+      const heatingTypesQuery = `
+        SELECT DISTINCT heating_type
+        FROM apartment_listings
+        WHERE heating_type != ''
+        ORDER BY heating_type
+      `;
+
+      // Get distinct energy classes (Phase 2)
+      const energyClassesQuery = `
+        SELECT DISTINCT energy_class
+        FROM apartment_listings
+        WHERE energy_class != ''
+        ORDER BY energy_class
+      `;
+
       // Get price, size, year, and rooms ranges
       const rangesQuery = `
         SELECT
@@ -536,17 +597,43 @@ export const resolvers: Resolvers<Context> = {
       `;
 
       // Execute all queries in parallel
-      const [citiesResult, buildingTypesResult, conditionsResult, rangesResult] = await Promise.all([
+      const [
+        citiesResult,
+        buildingTypesResult,
+        conditionsResult,
+        ownershipTypesResult,
+        plotOwnershipResult,
+        heatingTypesResult,
+        energyClassesResult,
+        rangesResult
+      ] = await Promise.all([
         dbClient.query({ query: citiesQuery, format: 'JSONEachRow' }),
         dbClient.query({ query: buildingTypesQuery, format: 'JSONEachRow' }),
         dbClient.query({ query: conditionsQuery, format: 'JSONEachRow' }),
+        dbClient.query({ query: ownershipTypesQuery, format: 'JSONEachRow' }),
+        dbClient.query({ query: plotOwnershipQuery, format: 'JSONEachRow' }),
+        dbClient.query({ query: heatingTypesQuery, format: 'JSONEachRow' }),
+        dbClient.query({ query: energyClassesQuery, format: 'JSONEachRow' }),
         dbClient.query({ query: rangesQuery, format: 'JSONEachRow' }),
       ]);
 
-      const [citiesData, buildingTypesData, conditionsData, rangesData] = await Promise.all([
+      const [
+        citiesData,
+        buildingTypesData,
+        conditionsData,
+        ownershipTypesData,
+        plotOwnershipData,
+        heatingTypesData,
+        energyClassesData,
+        rangesData
+      ] = await Promise.all([
         citiesResult.json<Array<{ city: string }>>(),
         buildingTypesResult.json<Array<{ building_type: string }>>(),
         conditionsResult.json<Array<{ condition: string }>>(),
+        ownershipTypesResult.json<Array<{ ownership_type: string }>>(),
+        plotOwnershipResult.json<Array<{ plot_ownership: string }>>(),
+        heatingTypesResult.json<Array<{ heating_type: string }>>(),
+        energyClassesResult.json<Array<{ energy_class: string }>>(),
         rangesResult.json<Array<{
           minPrice: number;
           maxPrice: number;
@@ -574,6 +661,10 @@ export const resolvers: Resolvers<Context> = {
         cities: citiesData.map(c => c.city),
         buildingTypes: buildingTypesData.map(b => b.building_type),
         conditions: conditionsData.map(c => c.condition),
+        ownershipTypes: ownershipTypesData.map(o => o.ownership_type),
+        plotOwnership: plotOwnershipData.map(p => p.plot_ownership),
+        heatingTypes: heatingTypesData.map(h => h.heating_type),
+        energyClasses: energyClassesData.map(e => e.energy_class),
         minPrice: ranges.minPrice || 0,
         maxPrice: ranges.maxPrice || 2000000,
         minSize: ranges.minSize || 10,
