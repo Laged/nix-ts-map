@@ -1,4 +1,4 @@
-import type { FlightEventWithH3, DataSource } from '@map/shared';
+import type { FlightEventWithH3, FlightDataSource } from '@map/shared';
 import type { BoundingBox } from '../config';
 import * as h3 from 'h3-js';
 
@@ -112,7 +112,7 @@ export async function fetchOpenSkyData(
           heading,
           groundSpeed,
           verticalRate,
-          source: 'opensky' as DataSource,
+          source: 'opensky' as FlightDataSource,
           h3_res0,
           h3_res1,
           h3_res2,

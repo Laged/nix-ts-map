@@ -57,13 +57,22 @@ async function main() {
     return { status: 'ok' };
   });
 
-  const port = Number(process.env.PORT) || 4000;
+  const port = Number(process.env.PORT) || 4001;
   const host = process.env.HOST || '0.0.0.0';
 
-  await app.listen({ port, host });
-
-  console.log(`🚀 GraphQL server ready at http://${host}:${port}/graphql`);
-  console.log(`📊 Health check: http://${host}:${port}/health`);
+  try {
+    await app.listen({ port, host });
+    console.log(`🚀 GraphQL server ready at http://${host}:${port}/graphql`);
+    console.log(`📊 Health check: http://${host}:${port}/health`);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+      console.error(`❌ Port ${port} is already in use.`);
+      console.error(`   Try: PORT=${port + 1} bun run start`);
+      console.error(`   Or kill the process: lsof -ti:${port} | xargs kill -9`);
+      process.exit(1);
+    }
+    throw error;
+  }
 }
 
 main().catch((error) => {

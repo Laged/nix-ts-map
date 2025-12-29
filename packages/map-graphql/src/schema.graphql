@@ -2,21 +2,168 @@ scalar DateTime
 
 type Query {
   """
-  Fetches the most recent known position for all aircraft within a given time window and bounding box.
+  Fetches the most recent apartment listings within a bounding box.
+  Returns the latest price and details for each unique listing.
+  """
+  latestApartmentListings(bbox: [Float!]!, limit: Int): [ApartmentPosition!]!
+
+  """
+  Fetches aggregated apartment price data for a hexagonal grid.
+  Used for heatmap visualization of price per square meter.
+  """
+  hexGrid(resolution: Int!, bbox: [Float!]!): [HexGridCell!]!
+
+  """
+  Fetches detailed summary for a specific hexagon.
+  Used for hover tooltips and detailed hex information.
+  """
+  hexSummary(h3Index: String!, resolution: Int!): HexSummary
+
+  """
+  Fetches statistics about scraped apartment data.
+  """
+  apartmentStats: ApartmentStats!
+
+  # Legacy flight endpoints - deprecated
+  """
+  @deprecated Use latestApartmentListings instead
   """
   latestAircraftPositions(bbox: [Float!]!, since: DateTime!): [AircraftPosition!]!
 
   """
-  Fetches aggregated flight density for a hexagonal grid.
-  """
-  hexGrid(resolution: Int!, bbox: [Float!]!, from: DateTime!, to: DateTime!): [HexGridCell!]!
-
-  """
-  Fetches statistics about scraped flight data.
+  @deprecated Use apartmentStats instead
   """
   flightStats: FlightStats!
 }
 
+"""
+Represents the current position and price of an apartment listing.
+"""
+type ApartmentPosition {
+  """Unique listing ID from the data source"""
+  listingId: String!
+
+  """Latitude in decimal degrees"""
+  latitude: Float!
+
+  """Longitude in decimal degrees"""
+  longitude: Float!
+
+  """Current price in euros"""
+  price: Int!
+
+  """Price per square meter in euros"""
+  pricePerSqm: Float!
+
+  """Size in square meters"""
+  size: Float!
+
+  """Number of rooms"""
+  rooms: Float!
+
+  """Street address"""
+  address: String
+
+  """City name"""
+  city: String
+
+  """Last time this listing was updated"""
+  lastUpdated: DateTime!
+
+  """URL to the original listing"""
+  url: String
+}
+
+"""
+Aggregated data for a single hexagonal grid cell.
+Used for heatmap visualization of apartment prices.
+"""
+type HexGridCell {
+  """H3 index of the hexagon"""
+  h3Index: String!
+
+  """Number of apartments in this hexagon"""
+  apartmentCount: Int!
+
+  """Average price per square meter in euros"""
+  avgPricePerSqm: Float!
+
+  """Average total price in euros"""
+  avgPrice: Float!
+
+  """Average apartment size in square meters"""
+  avgSize: Float!
+
+  """Average number of rooms"""
+  avgRooms: Float!
+}
+
+"""
+Detailed summary for a specific hexagon.
+Used for hover tooltips and detailed hex information panel.
+"""
+type HexSummary {
+  """H3 index of the hexagon"""
+  h3Index: String!
+
+  """Total number of apartments in this hexagon"""
+  apartmentCount: Int!
+
+  """Average price per square meter in euros"""
+  avgPricePerSqm: Float!
+
+  """Minimum price per square meter in euros"""
+  minPricePerSqm: Float!
+
+  """Maximum price per square meter in euros"""
+  maxPricePerSqm: Float!
+
+  """Average total price in euros"""
+  avgPrice: Float!
+
+  """Minimum total price in euros"""
+  minPrice: Float!
+
+  """Maximum total price in euros"""
+  maxPrice: Float!
+
+  """Average apartment size in square meters"""
+  avgSize: Float!
+
+  """Minimum apartment size in square meters"""
+  minSize: Float!
+
+  """Maximum apartment size in square meters"""
+  maxSize: Float!
+
+  """Average number of rooms"""
+  avgRooms: Float!
+
+  """Most recent listings in this hexagon"""
+  recentListings: [ApartmentPosition!]!
+}
+
+"""
+Statistics about the apartment data in the database.
+"""
+type ApartmentStats {
+  """Total number of apartment listing records"""
+  totalListings: Int!
+
+  """Number of unique apartments"""
+  uniqueApartments: Int!
+
+  """Average price per square meter across all listings"""
+  avgPricePerSqm: Float!
+
+  """Number of hexagons with data (at resolution 6)"""
+  hexagonsWithData: Int!
+}
+
+# Legacy types for backwards compatibility during transition
+"""
+@deprecated This type is for flight tracking. Use ApartmentPosition instead.
+"""
 type AircraftPosition {
   icao24: String!
   latitude: Float!
@@ -25,13 +172,10 @@ type AircraftPosition {
   lastSeen: DateTime!
 }
 
-type HexGridCell {
-  h3Index: String!
-  aircraftCount: Int!
-}
-
+"""
+@deprecated This type is for flight tracking. Use ApartmentStats instead.
+"""
 type FlightStats {
   totalEvents: Int!
   uniqueFlights: Int!
 }
-

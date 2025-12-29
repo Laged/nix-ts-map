@@ -1,51 +1,142 @@
-import { useQuery } from '@apollo/client';
+import { useQuery, useLazyQuery } from '@apollo/client';
 import { DeckGL } from '@deck.gl/react';
 import { H3HexagonLayer } from '@deck.gl/geo-layers';
-import { ScatterplotLayer } from '@deck.gl/layers';
 import { Map as MapLibreMap } from 'react-map-gl/maplibre';
-import { GET_LATEST_POSITIONS, GET_HEX_GRID, GET_FLIGHT_STATS } from '../graphql/queries';
+import { GET_LATEST_APARTMENT_LISTINGS, GET_HEX_GRID, GET_APARTMENT_STATS, GET_HEX_SUMMARY } from '../graphql/queries';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
+import * as h3 from 'h3-js';
 
-// Finland bounds from shared constants
-const FINLAND_BOUNDS = {
-  minLat: 59.5,
-  maxLat: 70.1,
-  minLon: 19.0,
-  maxLon: 31.5,
+// Full Uusimaa region bounds (26 municipalities from Hanko to Loviisa)
+const HELSINKI_BOUNDS = {
+  minLat: 59.8,   // South: Hanko peninsula
+  maxLat: 60.7,   // North: Hyvinkää/Mäntsälä area
+  minLon: 22.9,   // West: Hanko
+  maxLon: 26.3,   // East: Loviisa/Lapinjärvi
 };
 
-// Calculate center and zoom to show all of Finland
-const calculateFinlandViewState = () => {
-  const centerLon = (FINLAND_BOUNDS.minLon + FINLAND_BOUNDS.maxLon) / 2;
-  const centerLat = (FINLAND_BOUNDS.minLat + FINLAND_BOUNDS.maxLat) / 2;
-  
-  // Calculate zoom level to fit Finland bounds
-  // Approximate calculation: zoom level based on bounding box size
-  const latDiff = FINLAND_BOUNDS.maxLat - FINLAND_BOUNDS.minLat;
-  const lonDiff = FINLAND_BOUNDS.maxLon - FINLAND_BOUNDS.minLon;
-  const maxDiff = Math.max(latDiff, lonDiff);
-  
-  // Rough zoom calculation: smaller area = higher zoom
-  // Finland spans about 10.6 degrees lat and 12.5 degrees lon
-  // For a good fit, we want zoom around 5-6
-  const zoom = Math.max(4, Math.min(7, 8 - Math.log2(maxDiff)));
-  
+// Calculate center and zoom to show Uusimaa region
+const calculateHelsinkiViewState = () => {
+  const centerLon = (HELSINKI_BOUNDS.minLon + HELSINKI_BOUNDS.maxLon) / 2;
+  const centerLat = (HELSINKI_BOUNDS.minLat + HELSINKI_BOUNDS.maxLat) / 2;
+
   return {
     longitude: centerLon,
     latitude: centerLat,
-    zoom: zoom,
+    zoom: 8,  // Zoomed out to show full Uusimaa region
     pitch: 0,
     bearing: 0,
   };
 };
 
-const INITIAL_VIEW_STATE = calculateFinlandViewState();
+const INITIAL_VIEW_STATE = calculateHelsinkiViewState();
+
+// Price color scale: green (cheap) -> yellow -> orange -> red (expensive)
+function getPriceColor(pricePerSqm: number, minPrice: number, maxPrice: number): [number, number, number, number] {
+  if (pricePerSqm === 0) return [128, 128, 128, 40]; // Gray for no data
+
+  // Normalize price to 0-1 range
+  const range = maxPrice - minPrice;
+  const normalized = range > 0 ? (pricePerSqm - minPrice) / range : 0.5;
+  const clamped = Math.max(0, Math.min(1, normalized));
+
+  // Color gradient: green -> yellow -> orange -> red
+  let r: number, g: number, b: number;
+
+  if (clamped < 0.33) {
+    const t = clamped / 0.33;
+    r = Math.floor(255 * t);
+    g = Math.floor(200 + 55 * t);
+    b = Math.floor(100 * (1 - t));
+  } else if (clamped < 0.66) {
+    const t = (clamped - 0.33) / 0.33;
+    r = 255;
+    g = Math.floor(255 - 127 * t);
+    b = 0;
+  } else {
+    const t = (clamped - 0.66) / 0.34;
+    r = 255;
+    g = Math.floor(128 - 78 * t);
+    b = Math.floor(50 * t);
+  }
+
+  const alpha = Math.floor(150 + 105 * clamped);
+  return [r, g, b, alpha];
+}
+
+// Format price for display
+function formatPrice(price: number): string {
+  if (price >= 1000000) {
+    return `${(price / 1000000).toFixed(1)}M€`;
+  }
+  if (price >= 1000) {
+    return `${(price / 1000).toFixed(0)}k€`;
+  }
+  return `${price}€`;
+}
+
+interface HexGridData {
+  h3Index: string;
+  apartmentCount: number;
+  avgPricePerSqm: number;
+  avgPrice: number;
+  avgSize: number;
+  avgRooms: number;
+}
+
+interface ApartmentListing {
+  listingId: string;
+  latitude: number;
+  longitude: number;
+  price: number;
+  pricePerSqm: number;
+  size: number;
+  rooms: number;
+  address: string | null;
+  city: string | null;
+  lastUpdated: number;
+  url: string | null;
+}
+
+// Extended apartment with zone comparison data
+interface ApartmentWithZoneData extends ApartmentListing {
+  h3Index: string;
+  zoneAvgPricePerSqm: number;
+  deviation: number; // Percentage deviation from zone average
+}
+
+interface HexSummaryData {
+  h3Index: string;
+  apartmentCount: number;
+  avgPricePerSqm: number;
+  minPricePerSqm: number;
+  maxPricePerSqm: number;
+  avgPrice: number;
+  minPrice: number;
+  maxPrice: number;
+  avgSize: number;
+  minSize: number;
+  maxSize: number;
+  avgRooms: number;
+  recentListings: Array<{
+    listingId: string;
+    price: number;
+    pricePerSqm: number;
+    size: number;
+    rooms: number;
+    address: string | null;
+    url: string | null;
+  }>;
+}
 
 export function FlightMap() {
   const [viewState, setViewState] = useState(INITIAL_VIEW_STATE);
-  const [baseHexGrid, setBaseHexGrid] = useState<Array<{ h3Index: string; aircraftCount: number }>>([]);
-  const [resolution, setResolution] = useState(3); // Default to r3
+  const [baseHexGrid, setBaseHexGrid] = useState<Array<HexGridData>>([]);
+  const [resolution, setResolution] = useState(8);
+  const [hoveredHex, setHoveredHex] = useState<string | null>(null);
+  const [hexSummary, setHexSummary] = useState<HexSummaryData | null>(null);
+  const [selectedZone, setSelectedZone] = useState<string | null>(null);
+  const [selectedZoneApartments, setSelectedZoneApartments] = useState<ApartmentWithZoneData[]>([]);
 
   // Load cached hex polyfill data based on selected resolution
   useEffect(() => {
@@ -60,144 +151,174 @@ export function FlightMap() {
         setBaseHexGrid(
           data.map((hex) => ({
             h3Index: hex.hex_id,
-            aircraftCount: 0, // Will be updated when data is available
+            apartmentCount: 0,
+            avgPricePerSqm: 0,
+            avgPrice: 0,
+            avgSize: 0,
+            avgRooms: 0,
           }))
         );
       })
       .catch(() => {
-        // Set empty array on error to prevent rendering issues
         setBaseHexGrid([]);
       });
   }, [resolution]);
 
-  // Calculate bounding box for Finland
   const bbox: [number, number, number, number] = [
-    FINLAND_BOUNDS.minLat,
-    FINLAND_BOUNDS.minLon,
-    FINLAND_BOUNDS.maxLat,
-    FINLAND_BOUNDS.maxLon,
+    HELSINKI_BOUNDS.minLat,
+    HELSINKI_BOUNDS.minLon,
+    HELSINKI_BOUNDS.maxLat,
+    HELSINKI_BOUNDS.maxLon,
   ];
-  const now = Math.floor(Date.now() / 1000);
-  const oneHourAgo = now - 3600;
 
-  // Fetch latest positions
-  const { data: positionsData, loading: positionsLoading, error: positionsError } = useQuery(GET_LATEST_POSITIONS, {
-    variables: {
-      bbox,
-      since: oneHourAgo,
-    },
-    pollInterval: 60000, // Poll every 60 seconds
-    errorPolicy: 'all', // Continue even if there's an error
+  // Fetch latest apartment listings
+  const { data: listingsData, loading: listingsLoading, error: listingsError } = useQuery(GET_LATEST_APARTMENT_LISTINGS, {
+    variables: { bbox, limit: 1000 },
+    pollInterval: 300000,
+    errorPolicy: 'all',
   });
 
   // Fetch hex grid data
   const { data: hexGridData, loading: hexGridLoading, error: hexGridError } = useQuery(GET_HEX_GRID, {
-    variables: {
-      resolution: resolution,
-      bbox,
-      from: oneHourAgo,
-      to: now,
-    },
+    variables: { resolution, bbox },
+    pollInterval: 300000,
+    errorPolicy: 'all',
+  });
+
+  // Fetch apartment statistics
+  const { data: statsData, loading: statsLoading } = useQuery(GET_APARTMENT_STATS, {
     pollInterval: 60000,
     errorPolicy: 'all',
   });
 
-
-  // Fetch flight statistics
-  const { data: statsData, loading: statsLoading } = useQuery(GET_FLIGHT_STATS, {
-    pollInterval: 30000, // Poll every 30 seconds
-    errorPolicy: 'all',
+  // Lazy query for hex summary on hover
+  const [fetchHexSummary, { loading: hexSummaryLoading }] = useLazyQuery(GET_HEX_SUMMARY, {
+    onCompleted: (data) => {
+      if (data?.hexSummary) {
+        setHexSummary(data.hexSummary);
+      }
+    },
   });
 
-  const stats = statsData?.flightStats;
+  // Handle hex hover
+  const handleHexHover = useCallback((info: { object?: HexGridData }) => {
+    if (info.object && info.object.h3Index && info.object.apartmentCount > 0) {
+      if (info.object.h3Index !== hoveredHex) {
+        setHoveredHex(info.object.h3Index);
+        fetchHexSummary({
+          variables: { h3Index: info.object.h3Index, resolution },
+        });
+      }
+    } else {
+      setHoveredHex(null);
+      setHexSummary(null);
+    }
+  }, [hoveredHex, resolution, fetchHexSummary]);
 
-  // Filter out invalid H3 indexes and prepare hex grid data
-  const hexGridDataFiltered = (hexGridData?.hexGrid || []).filter(
-    (d: { h3Index: string; aircraftCount: number }) => d.h3Index && d.h3Index !== 'test' && d.h3Index.length > 0
-  );
+  const stats = statsData?.apartmentStats;
 
+  // Filter valid hex grid data
+  const hexGridDataFiltered = useMemo(() => {
+    return (hexGridData?.hexGrid || []).filter(
+      (d: HexGridData) => d.h3Index && d.h3Index !== 'test' && d.h3Index.length > 0
+    );
+  }, [hexGridData]);
 
-  // Create a map of h3Index to aircraftCount for quick lookup
+  // Create map of h3Index -> hex data
   const dataMap = useMemo(() => {
-    const map = new Map<string, number>();
-    hexGridDataFiltered.forEach((d: { h3Index: string; aircraftCount: number }) => {
-      map.set(d.h3Index, d.aircraftCount);
+    const map = new Map<string, HexGridData>();
+    hexGridDataFiltered.forEach((d: HexGridData) => {
+      map.set(d.h3Index, d);
     });
     return map;
   }, [hexGridDataFiltered]);
 
-  // Calculate max aircraft count for heatmap normalization
-  const maxAircraftCount = useMemo(() => {
-    if (hexGridDataFiltered.length === 0) return 1;
-    const max = Math.max(...hexGridDataFiltered.map((d: { h3Index: string; aircraftCount: number }) => d.aircraftCount));
-    return max || 1;
+  // Calculate min/max price for hex color normalization
+  const priceRange = useMemo(() => {
+    if (hexGridDataFiltered.length === 0) return { min: 3000, max: 10000 };
+    const prices = hexGridDataFiltered
+      .map((d: HexGridData) => d.avgPricePerSqm)
+      .filter((p: number) => p > 0);
+    if (prices.length === 0) return { min: 3000, max: 10000 };
+    return {
+      min: Math.min(...prices),
+      max: Math.max(...prices),
+    };
   }, [hexGridDataFiltered]);
 
   // Merge base hex grid with data
   const mergedHexGrid = useMemo(() => {
-    return baseHexGrid.map((hex: { h3Index: string; aircraftCount: number }) => ({
-      ...hex,
-      aircraftCount: dataMap.get(hex.h3Index) || 0,
-    }));
+    return baseHexGrid.map((hex) => dataMap.get(hex.h3Index) || hex);
   }, [baseHexGrid, dataMap]);
 
+  // Enrich apartments with zone comparison data
+  const apartmentsWithZoneData = useMemo((): ApartmentWithZoneData[] => {
+    const listings = listingsData?.latestApartmentListings || [];
+    return listings.map((apt: ApartmentListing) => {
+      // Calculate H3 index for this apartment at current resolution
+      const h3Index = h3.latLngToCell(apt.latitude, apt.longitude, resolution);
+      const hexData = dataMap.get(h3Index);
+
+      const zoneAvgPricePerSqm = hexData?.avgPricePerSqm || 0;
+      const deviation = zoneAvgPricePerSqm > 0
+        ? (apt.pricePerSqm - zoneAvgPricePerSqm) / zoneAvgPricePerSqm
+        : 0;
+
+      return {
+        ...apt,
+        h3Index,
+        zoneAvgPricePerSqm,
+        deviation,
+      };
+    });
+  }, [listingsData, resolution, dataMap]);
+
+  // Handle hex click - show modal with apartments in zone
+  const handleHexClick = useCallback((info: { object?: HexGridData }) => {
+    if (info.object && info.object.h3Index && info.object.apartmentCount > 0) {
+      const zoneApartments = apartmentsWithZoneData.filter(
+        (apt) => apt.h3Index === info.object!.h3Index
+      );
+      setSelectedZone(info.object.h3Index);
+      setSelectedZoneApartments(zoneApartments);
+    }
+  }, [apartmentsWithZoneData]);
+
+  // Close modal
+  const closeModal = useCallback(() => {
+    setSelectedZone(null);
+    setSelectedZoneApartments([]);
+  }, []);
+
   const layers = [
-    // Base H3 Hexagon Layer (gray, almost transparent) - shows all hexes even without data
+    // H3 Hexagon Layer - 2D zone price heatmap
     new H3HexagonLayer({
-      id: 'h3-hexagon-base-layer',
+      id: 'h3-hexagon-price-layer',
       data: mergedHexGrid,
       getHexagon: (d) => d.h3Index,
-      getFillColor: (d: { h3Index: string; aircraftCount: number }) => {
-        const count = d.aircraftCount || 0;
-        if (count > 0) {
-          // Blue heatmap: gray (no data) to increasingly blue and opaque (max flights)
-          // Normalize count to 0-1 range based on max count
-          const intensity = Math.min(count / maxAircraftCount, 1);
-          // Blue gradient: from light gray-blue to deep blue
-          // R: decreases from 128 to 0 (darker blue)
-          // G: decreases from 128 to 100 (darker blue)
-          // B: increases from 128 to 255 (more blue)
-          // A: increases from 80 to 255 (more opaque)
-          return [
-            Math.floor(128 * (1 - intensity)), // Red: 128 -> 0
-            Math.floor(128 * (1 - intensity) + 100 * intensity), // Green: 128 -> 100
-            Math.floor(128 + 127 * intensity), // Blue: 128 -> 255
-            Math.floor(80 + 175 * intensity), // Alpha: 80 -> 255 (more opaque)
-          ];
-        } else {
-          // Gray, almost invisible for hexes without data
-          return [128, 128, 128, 20];
+      getFillColor: (d: HexGridData) => {
+        if (d.h3Index === hoveredHex || d.h3Index === selectedZone) {
+          return [255, 255, 255, 220];
         }
+        return getPriceColor(d.avgPricePerSqm, priceRange.min, priceRange.max);
       },
-      getElevation: (d) => (d.aircraftCount || 0) * 100,
-      elevationScale: 1,
-      extruded: true,
-      pickable: true,
-      coverage: 1,
-      opacity: 0.6,
-      wireframe: false,
-    }),
-
-    // Scatterplot Layer for individual aircraft - latest positions as white circles
-    new ScatterplotLayer({
-      id: 'scatterplot-layer',
-      data: positionsData?.latestAircraftPositions || [],
-      getPosition: (d: { longitude: number; latitude: number }) => {
-        return [d.longitude, d.latitude];
-      },
-      getRadius: 150,
-      getFillColor: [255, 255, 255, 255], // White, fully opaque
-      radiusMinPixels: 3,
-      radiusMaxPixels: 8,
-      pickable: true,
+      extruded: false,
+      filled: true,
       stroked: true,
-      getLineColor: [200, 200, 200, 200], // Light gray border
+      getLineColor: [255, 255, 255, 100],
       lineWidthMinPixels: 1,
+      pickable: true,
+      opacity: 0.8,
+      onHover: handleHexHover,
+      onClick: handleHexClick,
+      updateTriggers: {
+        getFillColor: [priceRange.min, priceRange.max, hoveredHex, selectedZone],
+      },
     }),
   ];
 
   return (
-    <div style={{ width: '100vw', height: '100vh', position: 'relative' }}>
+    <div style={{ width: '100%', height: '100%', position: 'absolute', top: 0, left: 0 }}>
       <DeckGL
         viewState={viewState}
         onViewStateChange={(e) => {
@@ -214,12 +335,15 @@ export function FlightMap() {
         }}
         controller={true}
         layers={layers}
+        getCursor={({ isHovering, isDragging }) => {
+          if (isDragging) return 'grabbing';
+          if (isHovering) return 'pointer';
+          return 'grab';
+        }}
         onError={(error) => {
-          // Suppress WebGL device.limits errors in Firefox - these are non-critical
           if (error.message?.includes('maxTextureDimension2D') || error.message?.includes('device.limits')) {
             return;
           }
-          // Log other errors for debugging
           console.error('DeckGL error:', error);
         }}
       >
@@ -228,6 +352,7 @@ export function FlightMap() {
           reuseMaps
         />
       </DeckGL>
+
       {/* Resolution Slider */}
       <div
         style={{
@@ -246,24 +371,64 @@ export function FlightMap() {
       >
         <div style={{ marginBottom: '8px' }}>
           <label htmlFor="resolution-slider" style={{ display: 'block', marginBottom: '4px' }}>
-            Resolution: r{resolution}
+            Zone Resolution: r{resolution}
           </label>
           <input
             id="resolution-slider"
             type="range"
-            min="0"
-            max="10"
+            min="4"
+            max="8"
             value={resolution}
             onChange={(e) => setResolution(parseInt(e.target.value))}
             style={{ width: '100%' }}
           />
+          <div style={{ fontSize: '11px', opacity: 0.7, marginTop: '4px' }}>
+            {resolution === 4 && 'City district (~22km)'}
+            {resolution === 5 && 'Neighborhood (~8km)'}
+            {resolution === 6 && 'Area (~3km)'}
+            {resolution === 7 && 'Block (~1km)'}
+            {resolution === 8 && 'Street (~500m)'}
+          </div>
         </div>
       </div>
-      {(positionsLoading || hexGridLoading) && (
+
+      {/* Zone Price Legend */}
+      <div
+        style={{
+          position: 'absolute',
+          bottom: 10,
+          right: 10,
+          background: 'rgba(0,0,0,0.8)',
+          color: 'white',
+          padding: '12px 16px',
+          borderRadius: '8px',
+          fontFamily: 'monospace',
+          fontSize: '12px',
+          boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+        }}
+      >
+        <div style={{ marginBottom: '8px', fontWeight: 'bold' }}>Zone €/m²</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div
+            style={{
+              width: '120px',
+              height: '12px',
+              background: 'linear-gradient(to right, rgb(0, 200, 100), rgb(255, 255, 0), rgb(255, 128, 0), rgb(255, 50, 50))',
+              borderRadius: '2px',
+            }}
+          />
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
+          <span>{priceRange.min.toLocaleString()}€</span>
+          <span>{priceRange.max.toLocaleString()}€</span>
+        </div>
+      </div>
+
+      {(listingsLoading || hexGridLoading) && (
         <div
           style={{
             position: 'absolute',
-            top: 70,
+            top: 100,
             right: 10,
             background: 'rgba(0,0,0,0.7)',
             color: 'white',
@@ -274,7 +439,8 @@ export function FlightMap() {
           Loading...
         </div>
       )}
-      {(positionsError || hexGridError) && (
+
+      {(listingsError || hexGridError) && (
         <div
           style={{
             position: 'absolute',
@@ -287,10 +453,11 @@ export function FlightMap() {
             maxWidth: '300px',
           }}
         >
-          <strong>Error:</strong> {positionsError?.message || hexGridError?.message}
+          <strong>Error:</strong> {listingsError?.message || hexGridError?.message}
         </div>
       )}
-      {/* Flight Statistics */}
+
+      {/* Apartment Statistics */}
       <div
         style={{
           position: 'absolute',
@@ -305,30 +472,320 @@ export function FlightMap() {
           boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
         }}
       >
+        <div style={{ marginBottom: '8px', fontWeight: 'bold', fontSize: '16px' }}>
+          🏠 Uusimaa Region Apartments
+        </div>
         {statsLoading ? (
           <div>Loading stats...</div>
         ) : stats ? (
           <div>
             <div style={{ marginBottom: '4px' }}>
-              <strong>Flights:</strong> {stats.uniqueFlights.toLocaleString()}
+              <strong>Listings:</strong> {stats.uniqueApartments.toLocaleString()}
             </div>
             <div style={{ marginBottom: '4px' }}>
-              <strong>Trails:</strong> {stats.totalEvents.toLocaleString()}
+              <strong>City Avg €/m²:</strong> {stats.avgPricePerSqm.toLocaleString()}€
             </div>
-            <div>
-              <strong>Hexes:</strong> {mergedHexGrid.length.toLocaleString()}
+            <div style={{ marginBottom: '4px' }}>
+              <strong>Visible:</strong> {apartmentsWithZoneData.length.toLocaleString()}
             </div>
-            {hexGridDataFiltered.length > 0 && (
-              <div style={{ marginTop: '4px', fontSize: '12px', opacity: 0.7 }}>
-                With data: {hexGridDataFiltered.length}
-              </div>
-            )}
+            <div style={{ marginTop: '4px', fontSize: '12px', opacity: 0.7 }}>
+              Zones with data: {hexGridDataFiltered.length}
+            </div>
           </div>
         ) : (
           <div>No stats available</div>
         )}
       </div>
+
+      {/* Hex Summary Panel - shown on hex hover */}
+      {hoveredHex && hexSummary && !selectedZone && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 150,
+            left: 10,
+            background: 'rgba(0,0,0,0.9)',
+            color: 'white',
+            padding: '12px 16px',
+            borderRadius: '8px',
+            fontFamily: 'monospace',
+            fontSize: '13px',
+            boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+            minWidth: '240px',
+            maxWidth: '300px',
+          }}
+        >
+          <div style={{ marginBottom: '8px', fontWeight: 'bold', fontSize: '14px', borderBottom: '1px solid rgba(255,255,255,0.2)', paddingBottom: '6px' }}>
+            📍 Zone Summary
+          </div>
+          {hexSummaryLoading ? (
+            <div style={{ opacity: 0.7 }}>Loading...</div>
+          ) : (
+            <div>
+              <div style={{ marginBottom: '8px' }}>
+                <strong>Apartments:</strong> {hexSummary.apartmentCount}
+              </div>
+
+              <div style={{ marginBottom: '6px', fontSize: '12px', opacity: 0.8 }}>Price per m²</div>
+              <div style={{ marginBottom: '8px', paddingLeft: '8px' }}>
+                <div>Avg: <span style={{ color: '#4ade80', fontWeight: 'bold' }}>{hexSummary.avgPricePerSqm.toLocaleString()}€</span></div>
+                <div style={{ fontSize: '11px', opacity: 0.7 }}>
+                  Range: {hexSummary.minPricePerSqm.toLocaleString()}€ - {hexSummary.maxPricePerSqm.toLocaleString()}€
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '6px', fontSize: '12px', opacity: 0.8 }}>Total Price</div>
+              <div style={{ marginBottom: '8px', paddingLeft: '8px' }}>
+                <div>Avg: <span style={{ color: '#60a5fa' }}>{formatPrice(hexSummary.avgPrice)}</span></div>
+                <div style={{ fontSize: '11px', opacity: 0.7 }}>
+                  Range: {formatPrice(hexSummary.minPrice)} - {formatPrice(hexSummary.maxPrice)}
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '6px', fontSize: '12px', opacity: 0.8 }}>Size & Rooms</div>
+              <div style={{ marginBottom: '8px', paddingLeft: '8px' }}>
+                <div>Avg Size: <span style={{ color: '#fbbf24' }}>{hexSummary.avgSize.toFixed(1)} m²</span></div>
+                <div style={{ fontSize: '11px', opacity: 0.7 }}>
+                  Range: {hexSummary.minSize.toFixed(0)} - {hexSummary.maxSize.toFixed(0)} m²
+                </div>
+                <div>Avg Rooms: {hexSummary.avgRooms.toFixed(1)}</div>
+              </div>
+
+              {hexSummary.recentListings && hexSummary.recentListings.length > 0 && (
+                <div style={{ marginTop: '8px', borderTop: '1px solid rgba(255,255,255,0.2)', paddingTop: '8px' }}>
+                  <div style={{ marginBottom: '4px', fontSize: '12px', opacity: 0.8 }}>Recent Listings</div>
+                  {hexSummary.recentListings.slice(0, 3).map((listing, idx) => (
+                    <div key={listing.listingId} style={{ fontSize: '11px', marginBottom: '4px', opacity: 0.9 }}>
+                      {idx + 1}. {listing.size}m², {listing.rooms}r - {formatPrice(listing.price)}
+                      {listing.url && (
+                        <a
+                          href={listing.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: '#60a5fa', marginLeft: '4px' }}
+                        >
+                          ↗
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Apartment Modal - shown when zone is clicked */}
+      {selectedZone && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0, 0, 0, 0.7)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+          }}
+          onClick={closeModal}
+        >
+          <div
+            style={{
+              background: '#1a1a2e',
+              borderRadius: '16px',
+              padding: '24px',
+              maxWidth: '900px',
+              maxHeight: '80vh',
+              width: '90%',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '20px',
+                paddingBottom: '16px',
+                borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+              }}
+            >
+              <div>
+                <h2 style={{ margin: 0, color: 'white', fontSize: '20px' }}>
+                  🏠 Apartments in Zone
+                </h2>
+                <p style={{ margin: '4px 0 0', color: 'rgba(255,255,255,0.6)', fontSize: '14px' }}>
+                  {selectedZoneApartments.length} listings found
+                  {dataMap.get(selectedZone) && (
+                    <span> • Avg: {dataMap.get(selectedZone)!.avgPricePerSqm.toLocaleString()}€/m²</span>
+                  )}
+                </p>
+              </div>
+              <button
+                onClick={closeModal}
+                style={{
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  border: 'none',
+                  borderRadius: '8px',
+                  color: 'white',
+                  fontSize: '20px',
+                  width: '40px',
+                  height: '40px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Apartment Cards Grid */}
+            <div
+              style={{
+                overflowY: 'auto',
+                flex: 1,
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                gap: '16px',
+                padding: '4px',
+              }}
+            >
+              {selectedZoneApartments.length === 0 ? (
+                <div style={{ color: 'rgba(255,255,255,0.6)', padding: '40px', textAlign: 'center', gridColumn: '1 / -1' }}>
+                  No apartments found in this zone. Try scraping more data.
+                </div>
+              ) : (
+                selectedZoneApartments
+                  .sort((a, b) => a.pricePerSqm - b.pricePerSqm)
+                  .map((apt) => {
+                    const zoneAvg = dataMap.get(apt.h3Index)?.avgPricePerSqm || 0;
+                    const deviation = zoneAvg > 0 ? ((apt.pricePerSqm - zoneAvg) / zoneAvg) * 100 : 0;
+                    const isGoodDeal = deviation < -5;
+                    const isExpensive = deviation > 5;
+
+                    return (
+                      <div
+                        key={apt.listingId}
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.05)',
+                          borderRadius: '12px',
+                          padding: '16px',
+                          border: isGoodDeal
+                            ? '2px solid rgba(74, 222, 128, 0.5)'
+                            : isExpensive
+                            ? '2px solid rgba(248, 113, 113, 0.3)'
+                            : '1px solid rgba(255, 255, 255, 0.1)',
+                        }}
+                      >
+                        {/* Price Header */}
+                        <div style={{ marginBottom: '12px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                            <span style={{ fontSize: '22px', fontWeight: 'bold', color: 'white' }}>
+                              {formatPrice(apt.price)}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: '14px',
+                                fontWeight: 'bold',
+                                color: isGoodDeal ? '#4ade80' : isExpensive ? '#f87171' : '#fbbf24',
+                              }}
+                            >
+                              {apt.pricePerSqm.toLocaleString()}€/m²
+                            </span>
+                          </div>
+                          {zoneAvg > 0 && (
+                            <div
+                              style={{
+                                fontSize: '12px',
+                                color: isGoodDeal ? '#4ade80' : isExpensive ? '#f87171' : 'rgba(255,255,255,0.5)',
+                                marginTop: '4px',
+                              }}
+                            >
+                              {deviation > 0 ? '▲' : deviation < 0 ? '▼' : '●'}{' '}
+                              {Math.abs(deviation).toFixed(1)}% {deviation < 0 ? 'below' : 'above'} zone avg
+                              {isGoodDeal && ' 🎉'}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Property Details */}
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr',
+                            gap: '8px',
+                            marginBottom: '12px',
+                            fontSize: '14px',
+                            color: 'rgba(255,255,255,0.8)',
+                          }}
+                        >
+                          <div>
+                            <span style={{ opacity: 0.6 }}>Size:</span> {apt.size} m²
+                          </div>
+                          <div>
+                            <span style={{ opacity: 0.6 }}>Rooms:</span> {apt.rooms}
+                          </div>
+                        </div>
+
+                        {/* Address */}
+                        {apt.address && (
+                          <div
+                            style={{
+                              fontSize: '13px',
+                              color: 'rgba(255,255,255,0.6)',
+                              marginBottom: '12px',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            📍 {apt.address}
+                          </div>
+                        )}
+
+                        {/* Action Button */}
+                        <button
+                          onClick={() => apt.url && window.open(apt.url, '_blank', 'noopener,noreferrer')}
+                          disabled={!apt.url}
+                          style={{
+                            width: '100%',
+                            padding: '10px 16px',
+                            background: apt.url ? '#3b82f6' : 'rgba(255,255,255,0.1)',
+                            color: 'white',
+                            border: 'none',
+                            borderRadius: '8px',
+                            fontSize: '14px',
+                            fontWeight: '500',
+                            cursor: apt.url ? 'pointer' : 'not-allowed',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '8px',
+                            opacity: apt.url ? 1 : 0.5,
+                          }}
+                        >
+                          View on Oikotie
+                          <span style={{ fontSize: '12px' }}>↗</span>
+                        </button>
+                      </div>
+                    );
+                  })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
-
