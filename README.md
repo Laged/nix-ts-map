@@ -8,12 +8,12 @@ A real-time flight tracking and visualization platform built with Nix, TypeScrip
 
 The application displays:
 - **Interactive Map**: GPU-accelerated visualization using Deck.gl and MapLibre, centered on Finland
-- **H3 Hexagon Heatmap**: Blue gradient showing flight density across different hexagon resolutions (r0-r7 available by default; r8-r10 can be generated if needed)
-- **Flight Positions**: White circles representing the latest known positions of individual aircraft
-- **Real-time Statistics**: Flights count, trails (total events), and hexagons with data
-- **Resolution Slider**: Adjustable H3 resolution (r0-r10) for different levels of detail
+- **H3 Hexagon Heatmap**: Price heatmap showing apartment prices across hexagon zones (green=cheap, red=expensive)
+- **Apartment Listings**: Interactive zones - click to view apartments in each area
+- **Real-time Statistics**: Total listings, average price per m², and zones with data
+- **Resolution Slider**: Adjustable H3 resolution (r4-r8) for different levels of detail
 
-**Note:** Hex polyfill files for resolutions r0-r7 are included by default. Higher resolution files (r8-r10) are large (>100MB) and excluded from git. Generate them locally with `nix run .#gen-hexes` if needed.
+**Note:** Hex polyfill files are not included in git (they can be large). Generate them after cloning with `nix run .#gen-hexes`.
 
 ## TLDR
 
@@ -72,13 +72,13 @@ The frontend will be available at `http://localhost:5173`
    # Edit .env and fill in your values (see OpenSky API section below)
    ```
 
-5. **Generate hex polyfill files (optional):**
+5. **Generate hex polyfill files (required):**
    ```bash
-   # Generate missing hex polyfill files (r0-r7 are included, r8-r10 are large and excluded)
+   # Generate hex polyfill files for the map visualization
    nix run .#gen-hexes
    ```
-   
-   **Note:** Hex polyfill files for resolutions r0-r7 are included in the repository. Higher resolution files (r8-r10) exceed GitHub's 100MB limit and are excluded. They can be generated locally if needed for higher resolution visualization. The script will skip files that already exist.
+
+   This generates H3 hex grid files for resolutions r0-r10 covering the Uusimaa region. The files are gitignored due to size (r7=24MB, r8=163MB, r9=1.2GB). Generation takes about 1-2 minutes.
 
 6. **Run the application:**
    ```bash

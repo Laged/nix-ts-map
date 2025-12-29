@@ -75,11 +75,9 @@ docs/images/*.png
 !docs/images/screenshot.png
 !docs/images/.gitkeep
 
-# Large hex polyfill files (exceed GitHub's 100MB limit)
-# These can be generated at runtime if needed
-packages/map-frontend/public/hex_polyfill_r8.json
-packages/map-frontend/public/hex_polyfill_r9.json
-packages/map-frontend/public/hex_polyfill_r10.json
+# Hex polyfill files (generated, can be large)
+# Generate with: nix run .#gen-hexes
+packages/map-frontend/public/hex_polyfill_r*.json
 
 # Claude Flow generated files
 .claude/settings.local.json
